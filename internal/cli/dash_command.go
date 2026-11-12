@@ -16,6 +16,7 @@ import (
 	"github.com/LysCongThanh/heavyq/internal/dash"
 	"github.com/LysCongThanh/heavyq/internal/history"
 	"github.com/LysCongThanh/heavyq/internal/queue"
+	"github.com/LysCongThanh/heavyq/internal/schedule"
 	"github.com/LysCongThanh/heavyq/internal/snapshot"
 )
 
@@ -55,6 +56,13 @@ func dashCommand(cfg *config.Config, args []string, stdout, stderr io.Writer) in
 			return ok, ok && t.Running
 		},
 		Machine: func(name string) bool { _, ok := cfg.Machine(name); return ok },
+		CheckRetarget: func(id, target string) error {
+			t, ok := q.Find(id)
+			if !ok {
+				return fmt.Errorf("no such ticket (it may have finished)")
+			}
+			return schedule.CheckRetarget(cfg, t, target)
+		},
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, "heavyq:", err)

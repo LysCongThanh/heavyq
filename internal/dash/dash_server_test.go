@@ -39,8 +39,9 @@ func start(t *testing.T, ctl bool) *fixture {
 		Ticket: func(id string) (bool, bool) {
 			return id == waitingID || id == runningID, id == runningID
 		},
-		Machine: func(n string) bool { return n == "local" },
-		Now:     func() time.Time { return now },
+		Machine:       func(n string) bool { return n == "local" },
+		CheckRetarget: retargetRefusal,
+		Now:           func() time.Time { return now },
 	})
 	if err != nil {
 		t.Fatal(err)

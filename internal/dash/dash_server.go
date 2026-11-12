@@ -54,7 +54,10 @@ type Options struct {
 	Ticket func(id string) (exists, running bool)
 	// Machine reports whether a machine of that name is configured.
 	Machine func(name string) bool
-	Now     func() time.Time // for tests; time.Now when nil
+	// CheckRetarget refuses a move of waiting ticket id to target (a --remote value). An error that is
+	// errors.Is(control.ErrBadTarget) blames the target (400); any other blames the ticket (409).
+	CheckRetarget func(id, target string) error
+	Now           func() time.Time // for tests; time.Now when nil
 }
 
 // Server is one dashboard instance.
@@ -115,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/receipts", s.api(s.receiptsHandler))
 	mux.HandleFunc("POST /api/v1/tickets/{id}/cancel", s.api(s.control(s.cancel)))
 	mux.HandleFunc("POST /api/v1/tickets/{id}/prio", s.api(s.control(s.reprio)))
+	mux.HandleFunc("POST /api/v1/tickets/{id}/retarget", s.api(s.control(s.retarget)))
 	mux.HandleFunc("POST /api/v1/machines/{name}/pause", s.api(s.control(s.pause(true))))
 	mux.HandleFunc("POST /api/v1/machines/{name}/resume", s.api(s.control(s.pause(false))))
 	return s.guard(mux)

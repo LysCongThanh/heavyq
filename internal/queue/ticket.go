@@ -33,6 +33,10 @@ type Ticket struct {
 	Pools map[string][]string `json:"pools,omitempty"`
 	// With are the pinned --with sibling repositories, "name@sha12".
 	With []string `json:"with,omitempty"`
+	// Ship is the exact commit a remote run of this ticket ships, "repo@sha12". It is empty when the ticket was
+	// submitted to run in place on this machine (--remote local, uncommitted changes, --needs, --need-gh): such a
+	// ticket has no commit to ship, so `heavyq retarget` never moves it to a remote.
+	Ship string `json:"ship,omitempty"`
 
 	Machine   string    `json:"machine,omitempty"`
 	Slot      string    `json:"slot,omitempty"`

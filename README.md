@@ -39,6 +39,7 @@ machine has RAM and CPU left. Identical runs on the same commit share one result
 heavyq 3 --lane api -- npm test          # waits its turn; exit 75 if --max-wait runs out
 heavyq 4 --cache -- npm test             # same clean commit already tested? reuse that result
 heavyq status                            # what runs, what waits, and why
+heavyq retarget 48213 --remote spare,local # move a waiting job to other machines: no cancel, no resubmit
 ```
 
 ![heavyq status: running and waiting tickets by priority and lane, slot holders, CPU by lane, and why the head ticket waits](docs/demo.gif)
@@ -70,7 +71,8 @@ next: fix the failure above, then re-run this command
 ![heavyq dashboard: machines, running and waiting jobs with reasons, usage outside the queue](docs/dashboard.png)
 
 `heavyq dash` is read-only; `heavyq dash --control` lets the page cancel jobs, change priorities and pause
-machines. It listens on loopback only. See [docs/dashboard.md](docs/dashboard.md).
+machines (its API also moves a waiting job to other machines, like `heavyq retarget`). It listens on loopback
+only. See [docs/dashboard.md](docs/dashboard.md).
 
 ## Documentation
 

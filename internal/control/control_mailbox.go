@@ -1,5 +1,5 @@
 // Package control carries operator requests (cancel a ticket, change its
-// priority, pause a machine) from the dashboard or the CLI to the heavyq
+// priority or its machines, pause a machine) from the dashboard or the CLI to the heavyq
 // processes that own the tickets.
 //
 // heavyq has no daemon, so requests are files in <queue dir>/ctl that the
@@ -7,6 +7,7 @@
 //
 //	<key>.cancel      stop the ticket (waiting: leave the queue; running: SIGTERM)
 //	<key>.prio        new priority 1-9 (waiting tickets only)
+//	<key>.retarget    new --remote value: the machines a waiting ticket may use
 //
 // <key> is the ticket name without its leading priority digit, so a request
 // still reaches a ticket whose priority changed in the meantime.
@@ -108,6 +109,7 @@ func (m Mailbox) Forget(ticket string) {
 	}
 	_ = os.Remove(m.path(key(ticket) + ".cancel"))
 	_ = os.Remove(m.path(key(ticket) + ".prio"))
+	_ = os.Remove(m.path(key(ticket) + ".retarget"))
 }
 
 // SetPaused pauses or resumes admissions on machine.

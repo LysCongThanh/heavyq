@@ -29,8 +29,9 @@ func TestE2ERetargetMovesAWaitingTicketToAnotherMachine(t *testing.T) {
 	hold := h.holdSlot("box")
 	mover := h.start("3", "--remote", "box", "--lane", "mover", "--", "sh", "-c", "cat marker.txt")
 	h.waiting(1)
-	if w := h.snapshot().Waiting[0]; w.Target != "box" || len(w.Candidates) != 1 || w.Candidates[0] != "box" {
-		t.Fatalf("before: target %q candidates %v", w.Target, w.Candidates)
+	if w := h.snapshot().Waiting[0]; w.Target != "box" || len(w.Candidates) != 1 || w.Candidates[0] != "box" ||
+		!strings.HasPrefix(w.Ship, "app@") {
+		t.Fatalf("before: target %q candidates %v ship %q (a remote ticket records the commit it ships)", w.Target, w.Candidates, w.Ship)
 	}
 
 	rc, out := h.run("retarget", pidOf(mover), "--remote", "local")
@@ -82,6 +83,9 @@ func TestE2ERetargetRefusals(t *testing.T) {
 	pinned := h.start("3", "--remote", "local", "--lane", "pinned", "--", "sh", "-c", "echo ran-in-place")
 	h.waiting(1)
 	pid := pidOf(pinned)
+	if w := h.snapshot().Waiting[0]; w.Ship != "" {
+		t.Fatalf("a ticket submitted to run in place records no commit to ship: %q", w.Ship)
+	}
 
 	for _, tc := range []struct {
 		name string

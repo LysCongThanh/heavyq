@@ -27,6 +27,9 @@ func (r *run) waitForTurn() (*claim, int) {
 			r.cancelled = true
 			return nil, ExitCancelled
 		}
+		if r.takeRetarget() { // an operator moved the ticket: its anti-starvation and remote-down clocks start over
+			headSince, downSince = time.Time{}, time.Time{}
+		}
 		r.probes.refresh(r.cfg, r.me.Candidates)
 		if len(r.pl.siblings) > 0 || !r.pl.refIsHead {
 			r.pl.refreshLocal()

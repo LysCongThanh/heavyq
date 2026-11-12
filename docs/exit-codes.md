@@ -3,7 +3,7 @@
 | Code | Meaning |
 |---|---|
 | *command's own* | the command ran; this is its exit code (128+n if killed by signal n) |
-| 2 | usage or setup error (nothing ran) |
+| 2 | usage or setup error (nothing ran). Also the answer of `heavyq retarget` and `reprio` when they refuse: unknown machine or ticket, a ticket already running, a ticket with no commit to ship to a remote |
 | 75 | `--max-wait` elapsed before the ticket's turn (EX_TEMPFAIL: retry later) |
 | 76 | the ticket can only run remotely and its remotes were unreachable for `remote_down_max` |
 | 77 | remote preparation failed (push, worktree, cache hook, or a slot taken outside the queue) |

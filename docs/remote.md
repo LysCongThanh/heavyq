@@ -66,6 +66,37 @@ remote = "mac,local,linuxi"   # the fast spare first, this machine while it has 
 - The anti-starvation bypass (`force_after`) applies only to a ticket with one candidate machine, so a list
   never pushes a run onto a machine over its load limit: it waits for whichever has room.
 
+## Moving a waiting ticket: `heavyq retarget`
+
+A ticket that waits for a busy machine does not have to be cancelled and submitted again to run somewhere
+else. `heavyq retarget <ticket|pid> --remote WHERE` (the pid is the one `heavyq status` shows) changes the
+machines it may use; `WHERE` is any value `--remote` takes: `local`, `auto`, a `[[remote]]` or an ordered list
+`a,b`. The ticket keeps its place in the queue, picks the request up on its next poll (like `heavyq reprio`),
+plans with the new machines and says so on its own stderr.
+
+```bash
+heavyq status                              # lane api waits for box, which is busy: pid 48213
+heavyq retarget 48213 --remote spare,local # the spare first, this machine while it has room
+```
+
+Every refusal exits 2, says why and leaves the ticket where it was:
+
+- **An unknown machine or a malformed list** (`ghost`, `auto,box`, `box,box`): the same checks as `--remote`.
+- **A running or finished ticket.** Only a waiting ticket moves. Cancel a running one and submit it again.
+- **No commit to ship.** A remote run is an exact committed tree, and a ticket records that commit
+  (`repo@sha`, never the work tree) only when it could be shipped. One submitted to run in place (`--remote
+  local` on `HEAD`, uncommitted changes, `--needs`, `--need-gh`) has none, so it is never moved to a remote, not
+  even to a list that names one; the message gives the command to submit it again from a clean repository.
+  Moving it to `local` is fine. A ticket that did record a commit ships that exact commit wherever it goes, so
+  an edit made since does not travel.
+- **A machine this work tree cannot serve.** The command only knows the ticket; the ticket's own process also
+  knows its work tree. If the ticket pinned `--ref` or `--with` siblings and the checked-out code moved past
+  them, `local` is not usable: the waiter prints `retarget to local refused: ...` and keeps its machines.
+
+A **paused** machine follows the usual pause rules: queueing for it is allowed, nothing starts there. The
+command prints a note and the ticket waits (a list passes the paused machine over) until `heavyq resume`.
+`heavyq dash --control` offers the same as `POST /api/v1/tickets/{id}/retarget` ([dashboard.md](dashboard.md)).
+
 ## Sibling repositories: `--with`
 
 A command that reads `../shared-schema` or `../core-lib` needs those repositories next to the main one. Declare

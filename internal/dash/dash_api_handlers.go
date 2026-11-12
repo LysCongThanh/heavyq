@@ -148,6 +148,35 @@ func (s *Server) reprio(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
 }
 
+// retarget moves a waiting ticket to other machines: 400 for a target that names no machine, 409 for a ticket
+// that cannot move (running, or no commit recorded to ship), 202 once the request is filed.
+func (s *Server) retarget(w http.ResponseWriter, r *http.Request) {
+	id, _, ok := s.ticketFor(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Remote string `json:"remote"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, `body must be {"remote": "local|auto|<machine>|a,b"}`)
+		return
+	}
+	if err := s.opts.CheckRetarget(id, body.Remote); err != nil {
+		code := http.StatusConflict
+		if errors.Is(err, control.ErrBadTarget) {
+			code = http.StatusBadRequest
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	if err := s.opts.Mailbox.RequestRetarget(id, body.Remote); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
 func (s *Server) pause(paused bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
