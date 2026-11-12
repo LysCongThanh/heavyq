@@ -117,7 +117,7 @@ A run in one of them behaves as if `--need-gh` were given and prints one stderr 
 say `need_gh = true` (see [gates](gates.md)).
 
 Remote requirements: `bash`, `git`, `base64`, `awk`, and either Linux with `flock` and `setsid` (util-linux) or
-macOS (below). Nothing is installed. Everything lives under `work_dir` (default `~/.heavyq`).
+macOS (below). Nothing is installed. Everything lives under `work_dir` (default `.heavyq`, relative to the remote home; a leading `~/` means the same).
 
 ## A spare Mac as a remote
 
