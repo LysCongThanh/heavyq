@@ -1,0 +1,130 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/LysCongThanh/heavyq/internal/slots"
+)
+
+// cleanEnvRemote is a remote reached through `env -i ... sh -c`: it sees none
+// of heavyq's environment, like a login over ssh, and has its own default for
+// FEATURE_X.
+func cleanEnvRemote(h *rig, extra string) string {
+	work := filepath.Join(h.root, "remote-work")
+	return baseConfig + "[cache]\nenv = [\"FEATURE_X\"]\n" + `[[remote]]
+name = "box"
+transport = ["env", "-i", "PATH=` + os.Getenv("PATH") + `", "HOME=` + h.root + `", "FEATURE_X=login-default", "sh", "-c"]
+work_dir = "` + work + `"
+git_url = "` + filepath.Join(work, "git") + `"
+heavy_slots = 1
+` + extra
+}
+
+// The cache.env variables are part of what a run is (its run_id and cache
+// key). A remote run is recorded with the local values, so it must run with
+// them: set when set here, unset when unset here, whatever the remote's own
+// environment says.
+func TestE2ERemoteRunGetsTheCacheEnvValuesItIsRecordedWith(t *testing.T) {
+	h := newRig(t, "")
+	h.setConfig(cleanEnvRemote(h, ""))
+	gitRepo(t, h)
+	argv := []string{"3", "--remote", "box", "--", "sh", "-c", `echo "x=${FEATURE_X-unset}"`}
+	h.withEnv("FEATURE_X=1", func() {
+		if rc, out := h.run(argv...); rc != 0 || !strings.Contains(out, "x=1\n") {
+			t.Fatalf("FEATURE_X=1 here: rc=%d\n%s", rc, out)
+		}
+	})
+	if rc, out := h.run(argv...); rc != 0 || !strings.Contains(out, "x=unset\n") {
+		t.Fatalf("FEATURE_X unset here: rc=%d\n%s", rc, out)
+	}
+}
+
+// A waiting ticket whose machines change while it waits (a --with sibling
+// edited, so local is no longer the code asked for) must say so in its ticket
+// file: the other waiters schedule against the file, and status shows it.
+func TestE2EWaitingTicketPublishesItsCurrentMachines(t *testing.T) {
+	h, app, lib := withRig(t, "")
+	h.setConfig(remoteConfig(h, ""))
+	h.cwd = app
+	hold := occupyLocal(h)
+	remoteHold := h.start("3", "--remote", "box", "--", "sh", "-c", h.gateFile("go"))
+	h.running(2)
+	p := h.start("3", "--with", "lib", "--", "true")
+	h.waiting(1)
+	if c := h.snapshot().Waiting[0].Candidates; !slices.Contains(c, "local") {
+		t.Fatalf("local is a candidate at first: %v", c)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "a.txt"), []byte("edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the ticket file to drop local", func() bool {
+		w := h.snapshot().Waiting
+		return len(w) == 1 && !slices.Contains(w[0].Candidates, "local")
+	})
+	h.touch("go")
+	for _, q := range []*proc{hold, remoteHold, p} {
+		q.wait(t, 30*time.Second)
+	}
+}
+
+// slowProbeRemote is a remote whose probes take 2 s (and say when they start),
+// while its jobs start at once.
+func slowProbeRemote(t *testing.T, h *rig) string {
+	t.Helper()
+	script := filepath.Join(h.root, "slow-probe.sh")
+	body := "case \"$1\" in env\\ *) exec bash -c \"$1\" ;; esac\ntouch " + filepath.Join(h.root, "probe-") + "$$\nsleep 2\nexec bash -c \"$1\"\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(h.root, "remote-work")
+	return baseConfig + `[[remote]]
+name = "box"
+transport = ["bash", "` + script + `"]
+work_dir = "` + work + `"
+git_url = "` + filepath.Join(work, "git") + `"
+heavy_slots = 1
+`
+}
+
+// A cancel that arrives during a scheduling round (here while a remote is
+// being probed) must stop the ticket before its command starts, even when that
+// round finds a free slot.
+func TestE2ECancelDuringASchedulingRoundNeverStartsTheCommand(t *testing.T) {
+	h := newRig(t, "")
+	h.setConfig(slowProbeRemote(t, h))
+	gitRepo(t, h)
+	dir := filepath.Join(h.root, "remote-work", "slots")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := slots.TryLock(filepath.Join(dir, "h1.lock")) // the remote is probed, but busy
+	if err != nil || busy == nil {
+		t.Fatalf("lock: %v", err)
+	}
+	defer busy.Release()
+	hold := occupyLocal(h)
+	probes := func() int { m, _ := filepath.Glob(filepath.Join(h.root, "probe-*")); return len(m) }
+	p := h.start("3", "--remote", "local,box", "--", "touch", filepath.Join(h.root, "ran"))
+	h.waiting(1)
+	first := probes()
+	h.until("a probe during a round", func() bool { return probes() > first })
+	if rc, out := h.run("cancel", strconv.Itoa(p.cmd.Process.Pid)); rc != 0 {
+		t.Fatalf("cancel rc=%d\n%s", rc, out)
+	}
+	h.touch("go") // the local slot is free by the end of this round
+	if rc := p.wait(t, 30*time.Second); rc != ExitCancelled {
+		t.Fatalf("rc=%d\n%s", rc, p.out)
+	}
+	hold.wait(t, 20*time.Second)
+	if fileExists(filepath.Join(h.root, "ran")) {
+		t.Fatal("the cancelled ticket's command ran")
+	}
+}
+
+func fileExists(path string) bool { _, err := os.Stat(path); return err == nil }

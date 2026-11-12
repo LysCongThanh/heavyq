@@ -70,8 +70,6 @@ func TestE2EOrphansOfTheCommandAreReaped(t *testing.T) {
 	}
 }
 
-func fileExists(path string) bool { _, err := os.Stat(path); return err == nil }
-
 // openPTY opens a pseudo-terminal pair (Linux /dev/ptmx).
 func openPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
