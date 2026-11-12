@@ -45,6 +45,10 @@ type Config struct {
 	Unknown []UnknownKey `toml:"-"`
 	// Pools are the validated [[pool]] tables, in file order.
 	Pools []pools.Pool `toml:"-"`
+
+	// localSlotKeys says which [local] slot keys the file sets (none for
+	// defaults only), so each absent one gets its own default.
+	localSlotKeys slotKeys
 }
 
 // QueueConfig holds queue-wide behaviour.
