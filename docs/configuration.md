@@ -14,11 +14,12 @@ Every key is optional; keys this heavyq does not know are ignored with a warning
 | `queue.remote_down_max` | `"10m"` | remote-only ticket exits 76 after its remotes are unreachable this long |
 | `queue.probe_timeout` | `"5s"` | timeout of one remote metrics probe |
 | `queue.base_ref` | `""` | default `--base-ref` |
-| `local.heavy_slots` / `light_slots` | `2` / `1` | slots on this machine |
+| `local.heavy_slots` / `light_slots` | `2` / `1` | slots on this machine; both unset (or `0`) gives the default |
+| `remote.heavy_slots` / `light_slots` | `2` / `0` | slots on a remote; both unset (or `0`) gives the default. Each machine has at least one slot and at most 64 |
 | `local.legacy_lock_files` | `[]` | use these files as heavy slots (shared with `flock <file>` users) |
-| `*.max_load_ratio` | `0.75` | admit while `load1 < ratio x cores` |
-| `*.job_mb` / `light_mb` / `reserve_mb` | `3072` / `1024` / `2048` | RAM budget per heavy / light job, and headroom |
-| `remote.name`, `remote.ssh` | required | name and ssh alias (`ssh` may be replaced by `transport` + `git_url`) |
+| `*.max_load_ratio` | `0.75` | admit while `load1 < ratio x cores`; at most 64 |
+| `*.job_mb` / `light_mb` / `reserve_mb` | `3072` / `1024` / `2048` | RAM budget per heavy / light job, and headroom; `0` = the default |
+| `remote.name`, `remote.ssh` | required | name (`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, unique, not `local`) and a plain ssh alias, options in `~/.ssh/config` (`ssh` may be replaced by `transport` + `git_url`) |
 | `remote.transport` | `["ssh","-o","BatchMode=yes","-o","ConnectTimeout=10",ssh]` | argv prefix; the remote script is appended as one argument |
 | `remote.work_dir` | `".heavyq"` | remote directory (relative to the remote home) |
 | `remote.git_url` | `"<ssh>:<work_dir>/git"` | where bare repos are pushed |
@@ -62,7 +63,7 @@ parsers use, so a key cannot be in one and not the other; CI fails when `schema/
 | Schema | Describes | Used for |
 |---|---|---|
 | [`schema/heavyq.schema.json`](../schema/heavyq.schema.json) | `heavyq.toml` at the repository root: `[[gate]]`, `[[pool]]`, `[anchor]`, `[items]` | completion, hover help and errors for gates (name shape, `prio` 1-9, non-empty `run`) |
-| [`schema/config.schema.json`](../schema/config.schema.json) | the user config, `~/.config/heavyq/config.toml` | the same for slots, budgets, `[[remote]]`, `[[hook.rule]]`, `[cache]`, durations like `"15m"` |
+| [`schema/config.schema.json`](../schema/config.schema.json) | the user config, `~/.config/heavyq/config.toml` | the same for slots, budgets, `[[remote]]` (required `name`, ssh alias shape; `[local]` does not offer the remote-only keys), `[[hook.rule]]`, `[cache]`, `[mentor]` ranges, durations like `"15m"` |
 | [`schema/status.schema.json`](../schema/status.schema.json) | the output of `heavyq status --json` (schema 1) | typed clients; extra fields are allowed, because fields are added within schema 1 |
 
 The TOML schemas refuse unknown keys, so a typo is underlined as it is typed. heavyq treats the two files
@@ -107,8 +108,9 @@ include = ["**/heavyq.toml"]
 schema.path = "https://raw.githubusercontent.com/LysCongThanh/heavyq/main/schema/heavyq.schema.json"
 ```
 
-`taplo lint heavyq.toml` then checks a file in CI. The schema describes the shape only; `heavyq gate status` and
-`heavyq doctor` are still what validate semantics (duplicate gate names, unknown remotes, pool ranges).
+`taplo lint heavyq.toml` then checks a file in CI. The schemas carry what one key can be on its own (ranges, name
+shapes); `heavyq gate status` and `heavyq doctor` are still what validate rules across keys (duplicate gate or
+remote names, unknown remotes, pool ranges, the slot total of a machine).
 
 **Regenerating.** `schema/` is written by `tools/schemagen`, a separate Go module (its own `go.mod`), so the main
 module keeps its single dependency. After changing a config type, a key or a validation rule:
@@ -117,6 +119,8 @@ module keeps its single dependency. After changing a config type, a key or a val
 cd tools/schemagen && go test ./... && go run .
 ```
 
-The tests there validate `heavyq.toml` and `examples/config.toml` against the schemas and check that the committed
-files are current. Rules that only a validator knows (required keys, ranges, name shapes) are in
-`tools/schemagen/patches.go`; add one there when you add a rule to a validator.
+The tests there validate `heavyq.toml` and `examples/config.toml` against the schemas, check that the committed
+files are current, that `examples/config.toml` shows every key, and that the user config schema refuses what
+heavyq's loader refuses (`schema_validator_parity_test.go`). Rules that only a validator knows (required keys,
+ranges, name shapes) are in `tools/schemagen/patches*.go`, built from the patterns and limits `internal/config`
+exports; add one there, and a case to the parity test, when you add a rule to a validator.

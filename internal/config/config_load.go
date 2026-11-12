@@ -141,8 +141,8 @@ func (c *Config) normalize() error {
 }
 
 func (m *MachineConfig) normalizeCommon() error {
-	if m.HeavySlots < 0 || m.LightSlots < 0 || m.HeavySlots+m.LightSlots > 64 {
-		return errors.New("heavy_slots/light_slots must be >= 0 and total <= 64")
+	if m.HeavySlots < 0 || m.LightSlots < 0 || m.HeavySlots+m.LightSlots > MaxSlots {
+		return fmt.Errorf("heavy_slots/light_slots must be >= 0 and total <= %d", MaxSlots)
 	}
 	if m.HeavySlots+m.LightSlots == 0 {
 		return errors.New("needs at least one slot")
@@ -150,8 +150,8 @@ func (m *MachineConfig) normalizeCommon() error {
 	if m.MaxLoadRatio == 0 {
 		m.MaxLoadRatio = defaultLoadRatio
 	}
-	if m.MaxLoadRatio < 0 || m.MaxLoadRatio > 64 {
-		return errors.New("max_load_ratio must be in (0, 64]")
+	if m.MaxLoadRatio < 0 || m.MaxLoadRatio > MaxLoadRatio {
+		return fmt.Errorf("max_load_ratio must be in (0, %d]", MaxLoadRatio)
 	}
 	for _, v := range []*int{&m.JobMB, &m.LightMB, &m.ReserveMB} {
 		if *v < 0 {
@@ -183,7 +183,7 @@ func (m *MachineConfig) normalizeRemote() error {
 	if m.WorkDir == "" {
 		m.WorkDir = defaultRemoteWorkDir
 	}
-	if strings.ContainsAny(m.WorkDir, "'\"`$\\\n ") || strings.Contains(m.WorkDir, "..") {
+	if strings.ContainsAny(m.WorkDir, WorkDirUnsafe) || strings.Contains(m.WorkDir, "..") {
 		return fmt.Errorf("work_dir %q contains unsafe characters", m.WorkDir)
 	}
 	if err := validateEnvPath(m.EnvPath); err != nil {
@@ -193,7 +193,7 @@ func (m *MachineConfig) normalizeRemote() error {
 		if m.SSH == "" {
 			return errors.New("set ssh (an ssh alias) or transport")
 		}
-		if !sshAliasPattern.MatchString(m.SSH) {
+		if !SSHAliasPattern.MatchString(m.SSH) {
 			return fmt.Errorf("ssh %q must be a plain host alias (put options in ~/.ssh/config)", m.SSH)
 		}
 		m.Transport = []string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.SSH}

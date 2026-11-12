@@ -94,15 +94,15 @@ run    = ["gofmt -l . | (! grep .)",   # required, non-empty, run in order
           "go test -race ./..."]
 prio   = 3                             # optional, 1-9, default 3
 light  = false                         # optional, may use the light slots
-remote = "local"                       # optional: local (default) | auto | <remote name>
+remote = "local"                       # optional: local (default) | auto | <remote name> | "a,b,c"
 needs  = ["pg", "port:2"]              # optional: pool values each command holds while it runs (see pools.md)
 with   = ["shared-schema@v2.1.0"]      # optional: sibling repos next to this one, pinned (see remote.md)
 need_gh = false                        # optional: the commands use this machine's GitHub CLI login: run here only
 
 [proof]                                # optional: where proofs run (gates without a remote key, item done --run)
-remote = "auto"                        # local (default) | auto | <remote name>
+remote = "auto"                        # local (default) | auto | <remote name> | "a,b,c"
 
-[anchor]                               # reserved: accepted, not used yet
+[anchor]                               # optional: the checklist of `heavyq item`, `flow` and `steer` (anchor.md)
 file  = ".heavyq/anchor.md"
 extra = ["plans/*/phase-*.md"]
 
@@ -122,9 +122,9 @@ max_proof_share = 1.0                  # share of the 30 min lease the expected 
 | `gate.with` | list of strings | none | sibling repositories each command needs next to this one: `"name"` or `"name@ref"` (a directory next to the repository, or a path containing `/`). Passed to every command as `--with`: pinned at the start of the run, shipped with remote runs, and part of the proof, so a sibling at another commit is another run, and a sibling that cannot be resolved proves nothing. See [remote](remote.md#sibling-repositories---with). |
 | `gate.need_gh` | bool | `false` | the commands call the GitHub CLI with this machine's login, so the gate runs here only (passes `--need-gh`). Not with a named `remote`; it overrides a `[proof] remote` default, and `--remote <name>` on the command line is exit 2. |
 | `pool` | tables | none | `[[pool]]` tables, as in the user config; a pool here replaces the user's pool of the same name. See [pools](pools.md). |
-| `proof.remote` | string | unset | `[proof]`: where `item done --run` and `gate run` run proofs for gates without their own `remote` key; `local`, `auto`, a remote name or an ordered list `"a,b,c"`. Overrides `[proof]` of the user config. See [items](items.md#where-the-proof-runs). |
-| `anchor.file` | string | none | relative path inside the repository |
-| `anchor.extra` | list of strings | none | relative globs inside the repository |
+| `proof.remote` | string | unset (= `"local"`) | `[proof]`: where `item done --run` and `gate run` run proofs for gates without their own `remote` key; `local`, `auto`, a remote name or an ordered list `"a,b,c"`. Overrides `[proof]` of the user config. See [items](items.md#where-the-proof-runs). |
+| `anchor.file` | string | `".heavyq/anchor.md"` | relative path inside the repository: the checklist `heavyq item`, `flow` and `steer` read ([anchor](anchor.md)); heavyq's own edits to it never change the tree id (see below) |
+| `anchor.extra` | list of strings | none | relative globs inside the repository: extra read-only sources of items |
 | `items.iterations` | integer | `3` | 1-20; proof runs an item is expected to need; `item claim` refuses an item whose proof p50 times this is over the lease budget |
 | `items.max_proof_share` | number | `1` | above 0, at most 1; the share of the 30 minute lease that budget is |
 
