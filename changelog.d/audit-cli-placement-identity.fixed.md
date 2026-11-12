@@ -2,9 +2,10 @@
   cache key, but a remote job ran with the remote's own environment, so a remote pass could prove (and be replayed
   for) an environment that never ran. The remote command now gets exactly the local values, and loses the unset ones.
 - **The ledger names the base a remote run really got.** With `--base-ref`, the run id used the local ref as it was
-  when the run ended (a fetch during the run changed it) and kept the base even when it could not be pushed. Jobs of
-  one repository on a remote also no longer move each other's base ref: a job whose base differs from a running
-  one's does not start (exit 77).
+  when the run ended (a fetch during the run changed it) and kept the base even when it could not be pushed, and
+  `--cache` stored such a no-base result under the base it never got. Jobs of one repository on a remote also no
+  longer move each other's base ref: each job checks its commit out in a repository of its own (borrowing the
+  objects of the shared bare one), so jobs with different bases run side by side.
 - **Remote runs use the right subdirectory.** `--repo` naming a subdirectory, run from elsewhere, ran at the
   repository root remotely; the subdirectory now comes from git, which also fixes a `cd` typed with another case on
   macOS. Default placement keeps a run local in a directory a remote cannot use (unusual characters, or not in the

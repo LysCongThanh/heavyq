@@ -13,6 +13,7 @@ import (
 	"github.com/LysCongThanh/heavyq/internal/history"
 	"github.com/LysCongThanh/heavyq/internal/ledgerindex"
 	"github.com/LysCongThanh/heavyq/internal/queue"
+	"github.com/LysCongThanh/heavyq/internal/runident"
 	"github.com/LysCongThanh/heavyq/internal/slots"
 )
 
@@ -154,7 +155,7 @@ func (r *run) replayedCheckout() gitutil.Checkout {
 }
 
 // cacheFinish stores the leader's result (when the command really ran on
-// the same clean tree) and hands leadership back. co is the code the command
+// the same clean tree, with the base the key names) and hands leadership back. co is the code the command
 // ran on (settled, for a local run): the key is computed before the queue
 // wait, so a tree edited during the wait and restored by the end has the key
 // again, but the result is of the edited tree and must not be stored under it.
@@ -177,6 +178,12 @@ func (r *run) cacheFinish(machine string, rc int, ran bool, runSecs float64, co 
 	case key != cs.key:
 		rec.Abort()
 		cs.note = "the work tree changed during the run (" + orDefault(why, "different commit") + "); nothing stored"
+	case r.baseFixed && r.base != runident.BaseSHA(r.localDir(), r.opts.BaseRef):
+		// The key holds the local base (unchanged, or the case above caught it),
+		// but the command got another one or none (a base push failed): its
+		// result is not the key's, and a replay would record that base for it.
+		rec.Abort()
+		cs.note = "the command did not get the base ref the key was computed with; nothing stored"
 	case co.Tree != cs.tree:
 		rec.Abort()
 		cs.note = "the command ran on another tree than the one the key was computed on; nothing stored"
