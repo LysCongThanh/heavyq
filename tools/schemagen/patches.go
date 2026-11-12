@@ -7,6 +7,7 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/LysCongThanh/heavyq/internal/config"
+	"github.com/LysCongThanh/heavyq/internal/gatepaths"
 	"github.com/LysCongThanh/heavyq/internal/pools"
 	"github.com/LysCongThanh/heavyq/internal/repoconfig"
 )
@@ -61,6 +62,13 @@ func patchRepoFile(root *jsonschema.Schema) {
 	with.Description = `Sibling repositories every command needs next to this one, "name@ref" (a directory next to the repository, or a path containing "/"; ref defaults to HEAD). Passed to the run as --with: pinned to a commit, shipped with it on remote runs, and part of the proof identity.`
 	with.Items.MinLength = u64(1)
 	prop(gate, "need_gh").Description = "The commands use the GitHub CLI with this machine's login, so the gate runs here only (--need-gh). Not combinable with a named remote."
+	paths := prop(gate, "paths")
+	paths.Description = `The files the gate's proof is made of, as globs relative to the repository root: "**/*.go", "go.mod", "docs/**". A commit or an edit that changes none of the files they name keeps the gate proven. Without paths the whole tree counts. * and ? stay inside one path component, ** is a whole component, a path without a wildcard names a file or a directory with everything below it. A list that matches no committed file proves nothing.`
+	paths.MaxItems = u64(gatepaths.MaxEntries)
+	paths.UniqueItems = true
+	paths.Items.MinLength = u64(1)
+	paths.Items.MaxLength = u64(gatepaths.MaxLen)
+	paths.Items.Pattern = `^[^/:!\\\[\]]([^\\\[\]]*[^/\\\[\]])?$`
 
 	proof := def(root, "rawProof")
 	proof.Description = "Where `heavyq item done --run` and `heavyq gate run` run proofs for this repository; the user config has the same table."

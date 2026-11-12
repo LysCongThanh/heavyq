@@ -60,6 +60,9 @@ type Gate struct {
 	// NeedGH: the commands use the GitHub CLI login of this machine, so the
 	// gate runs here (--need-gh).
 	NeedGH bool
+	// Paths are the files whose content is the gate's proof identity: globs relative to the repository root
+	// (see package gatepaths). A commit that changes none of them keeps the gate proven. Empty: the whole tree.
+	Paths []string
 	// Detected marks the default gate Detect made up from files at the git
 	// root because the repository has no heavyq.toml; Sources names those
 	// files. Both are zero for a gate read from a file.
@@ -159,6 +162,7 @@ type rawGate struct {
 	Needs  []string `toml:"needs"`
 	With   []string `toml:"with"`
 	NeedGH bool     `toml:"need_gh"`
+	Paths  []string `toml:"paths"`
 }
 
 type rawAnchor struct {
