@@ -167,6 +167,10 @@
         "env_path": {
           "type": "string",
           "description": "directories put first on the remote command's PATH (\"~/\" = remote home)"
+        },
+        "allow_untrusted_exit": {
+          "type": "boolean",
+          "description": "when the exit canary finds this remote loses exit codes, commands that prove nothing still run there\n(recorded as suspect); proofs (gates, item proofs, --cache, --strict) are refused anyway"
         }
       },
       "additionalProperties": false,

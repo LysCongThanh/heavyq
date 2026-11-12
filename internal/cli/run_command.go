@@ -47,6 +47,9 @@ type run struct {
 	// that line when the command nevertheless exited 0 (see run_suspect_judge.go).
 	scan    *suspectScan
 	suspect string
+	// distrust is set when the remote the run went to failed the exit canary (run_exit_canary.go): its
+	// exit code proves nothing.
+	distrust string
 }
 
 func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {

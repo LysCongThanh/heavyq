@@ -6,7 +6,7 @@
 | 2 | usage or setup error (nothing ran) |
 | 75 | `--max-wait` elapsed before the ticket's turn (EX_TEMPFAIL: retry later) |
 | 76 | the ticket can only run remotely and its remotes were unreachable for `remote_down_max` |
-| 77 | remote preparation failed (push, worktree, cache hook, or a slot taken outside the queue) |
+| 77 | remote preparation failed (push, worktree, cache hook, a slot taken outside the queue, or the remote failed its [exit canary](remote.md#the-exit-canary-a-remote-that-loses-exit-codes-proves-nothing) and the run was refused there) |
 | 78 | cancelled by an operator (`heavyq cancel` or the dashboard) |
 | 127 / 126 | command not found / not executable. Also 127 under `--strict`, in gates and in item proofs when a run exited 0 but its output has a shell "command not found" line (see below) |
 | 255 | connection to the remote lost mid-run (the remote side stops the command) |

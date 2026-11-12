@@ -94,6 +94,9 @@ type MachineConfig struct {
 	GitURL    string   `toml:"git_url"`    // where bare repos live, as seen by `git push`
 	CacheHook string   `toml:"cache_hook"` // shell snippet run in the worktree before the command
 	EnvPath   string   `toml:"env_path"`   // directories put first on the remote command's PATH ("~/" = remote home)
+	// when the exit canary finds this remote loses exit codes, commands that prove nothing still run there
+	// (recorded as suspect); proofs (gates, item proofs, --cache, --strict) are refused anyway
+	AllowUntrustedExit bool `toml:"allow_untrusted_exit"`
 }
 
 // IsLocal reports whether the machine is the local workstation.
