@@ -64,9 +64,24 @@ func claudePostToolUse(cfgPath string, explicit bool, stdin io.Reader, stdout io
 // machines of any load, and a missed deadline would only make a test flaky.
 func mentorBudget() time.Duration {
 	if os.Getenv("HEAVYQ_TEST") == "1" {
+		if d, err := time.ParseDuration(os.Getenv("HEAVYQ_TEST_MENTOR_BUDGET")); err == nil {
+			return d
+		}
 		return 10 * time.Second
 	}
 	return deadline.HookBudget
+}
+
+// testMentorDelay is a test-only pause after the mentor decided (HEAVYQ_TEST=1
+// and HEAVYQ_TEST_MENTOR_DELAY): it makes "the decision came too late" happen
+// on purpose.
+func testMentorDelay() {
+	if os.Getenv("HEAVYQ_TEST") != "1" {
+		return
+	}
+	if d, err := time.ParseDuration(os.Getenv("HEAVYQ_TEST_MENTOR_DELAY")); err == nil {
+		time.Sleep(d)
+	}
 }
 
 // postToolUseNote runs the mentor for one payload and returns the hook JSON to
@@ -90,6 +105,7 @@ func postToolUseNote(cfgPath string, explicit bool, payload []byte) ([]byte, err
 		return nil, err
 	}
 	d, err := store.Evaluate(mentor.Input{Lane: lane, Session: call.Session, Records: recs, Now: time.Now()}, mc)
+	testMentorDelay()
 	if err != nil || d == nil {
 		return nil, err
 	}

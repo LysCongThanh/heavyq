@@ -86,3 +86,33 @@ func TestPermissionResults(t *testing.T) {
 		t.Errorf("%+v", res.Found)
 	}
 }
+
+// When PATH does not find this binary (as for this test binary), the hook
+// writes its absolute path into the rewrite: preflight judges that rewrite, so
+// a rule for `heavyq` alone does not count as covering it.
+func TestPermissionCheckJudgesTheBinaryTheHookWrites(t *testing.T) {
+	cfg := &config.Config{}
+	bin, err := resolveBinary(cfg)
+	if err != nil || bin == "heavyq" {
+		t.Skipf("PATH finds this binary as heavyq (%v)", err)
+	}
+	t.Setenv("CLAUDECODE", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "none"))
+	t.Setenv("HEAVYQ_LANE", "api")
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hook := `"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"heavyq hook claude-pretooluse"}]}]}`
+	body := `{"permissions":{"allow":["Bash(heavyq:*)","Bash(go test:*)"]},` + hook + `}`
+	if err := os.WriteFile(filepath.Join(root, ".claude", "settings.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := permissionResults(cfg, root, []string{"go test ./..."})
+	for _, f := range res.Found {
+		if strings.Contains(f.Text, bin+" 4 --lane api") {
+			return
+		}
+	}
+	t.Fatalf("the rewrite to %s may prompt, as it starts with the binary's path: %+v", bin, res.Found)
+}
