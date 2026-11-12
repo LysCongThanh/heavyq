@@ -137,7 +137,7 @@ if [[ -n "$SUB" ]]; then
   [[ "$SUB" =~ ^[A-Za-z0-9._/-]+$ && "$SUB" != *..* && -d "$WT/$SUB" ]] || fail "bad subdirectory '$SUB'"
 fi
 cd "$WT/$SUB" || fail "cannot enter worktree"
-echo "heavyq-job: $(hostname 2> /dev/null || echo remote): $REPO@${SHA:0:12}, lane $LABEL, slot $SLOT" >&2
+[[ "${HEAVYQ_JOB_QUIET:-}" == 1 ]] || echo "heavyq-job: $(hostname 2> /dev/null || echo remote): $REPO@${SHA:0:12}, lane $LABEL, slot $SLOT" >&2
 export HEAVYQ_JOB_ID="$ID" HEAVYQ_WORKTREE="$WT" HEAVYQ_CACHE_DIR="$W/cache"
 if [[ -n "${HEAVYQ_HOOK_B64:-}" ]]; then
   HOOK="$(printf '%s' "$HEAVYQ_HOOK_B64" | base64 "$B64D")" || fail "cannot decode cache hook"
@@ -150,7 +150,7 @@ CMDENV="$(printf '%s' "${HEAVYQ_CMD_ENV_B64:-}" | base64 "$B64D")" || fail "cann
 [[ -z "$CMDENV" ]] || CMD="$CMDENV"$'\n'"$CMD"
 # The job's own inputs are not the command's: a heavyq (or a test of heavyq's job script) run by the
 # command would otherwise read this job's base ref, siblings or command as its own.
-unset HEAVYQ_CMD_B64 HEAVYQ_CMD_ENV_B64 HEAVYQ_SUBDIR HEAVYQ_WITH HEAVYQ_BASE_REF HEAVYQ_BASE_SHA HEAVYQ_HOOK_B64 HEAVYQ_WATCH_STDIN HEAVYQ_ENV_PATH
+unset HEAVYQ_CMD_B64 HEAVYQ_CMD_ENV_B64 HEAVYQ_JOB_QUIET HEAVYQ_SUBDIR HEAVYQ_WITH HEAVYQ_BASE_REF HEAVYQ_BASE_SHA HEAVYQ_HOOK_B64 HEAVYQ_WATCH_STDIN HEAVYQ_ENV_PATH
 # 9>&-: the command never inherits the slot lock, so daemons it leaves behind cannot pin the slot.
 # Own session and process group: setsid(1) on Linux; macOS has none, so Perl calls setsid(2) and execs bash
 # (same pid, so $! is still the group id that kill_group signals).

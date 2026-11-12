@@ -44,8 +44,11 @@ type JobSpec struct {
 	// environment, whatever the remote's own environment holds: the variables
 	// that are part of the run's identity (cache.env). The job's own steps do
 	// not see them.
-	Env    []string
-	Unset  []string
+	Env   []string
+	Unset []string
+	// Quiet leaves out the job's banner line (machine, commit, slot): an
+	// agent's run prints only heavyq's running line and digest.
+	Quiet  bool
 	Stdout io.Writer
 	Stderr io.Writer
 }
@@ -107,6 +110,11 @@ func StartJob(s JobSpec) (*Started, error) {
 		hook = b64(s.Machine.CacheHook)
 	}
 	env = append(env, "HEAVYQ_HOOK_B64="+hook)
+	quiet := ""
+	if s.Quiet {
+		quiet = "1"
+	}
+	env = append(env, "HEAVYQ_JOB_QUIET="+quiet)
 	cmd, err := Transport(s.Machine.Transport).Command(context.Background(), env, jobScript, s.Machine.WorkDir, s.Repo, s.SHA, s.Lane, s.Slot)
 	if err != nil {
 		return nil, err

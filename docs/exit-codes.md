@@ -29,7 +29,8 @@ log that only mentions "not found" does not count), heavyq does not call it a pa
   because they produce proofs: the ledger line is exit 127, `result: "suspect"`.
 
 The check sees what the command printed to a pipe or a file; a stream that is a terminal is left to the person
-reading it. A `sh -c`/`bash -c` string with a `|` also draws one warning: the exit status is the last stage's.
-Use `bash -o pipefail -c '...'` or avoid the pipe (heavyq keeps the full log).
+reading it. A `sh -c`/`bash -c` string with a `|` also draws one warning (in agent mode, a line of the digest):
+the exit status is the last stage's. Use `bash -o pipefail -c '...'` or avoid the pipe (heavyq quotes the
+failure lines and keeps the log of a failed run).
 
 `heavyq hook ...` commands are called by Claude Code, whose own contract applies: they exit 0 and print nothing on any doubt. The one exception is exit 2 from `heavyq hook claude-stop` for `TaskCompleted` and `TeammateIdle` in `destroy` mode, which is how Claude Code blocks those events (the reason is on stderr); see [steer.md](steer.md).

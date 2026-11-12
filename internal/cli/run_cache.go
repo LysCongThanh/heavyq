@@ -92,7 +92,7 @@ func (r *run) cachePhase(lane string) (rc int, done bool) {
 		if !waited {
 			waited = true
 			leader, _ := cs.flight.Leader(key)
-			fmt.Fprintf(r.stderr, "heavyq: an identical run is in progress (lane %s); waiting for its result instead of running it again\n", leader.Lane)
+			r.note("an identical run is in progress (lane %s); waiting for its result instead of running it again", leader.Lane) // an agent sees the wait in the digest
 			if unfollow, err = cs.flight.Follow(me); err != nil {
 				r.verbosef("cannot register as waiting: %v", err)
 			}

@@ -136,7 +136,7 @@ func statusDetail(s itemstatus.Status) string {
 	case itemstatus.Stale:
 		return fmt.Sprintf(" (%s, older tree)", s.Commit)
 	case itemstatus.Blocked:
-		return " (needs: " + oneLine(s.Needs, 40) + ")"
+		return " (needs: " + oneLine(redact.Command(s.Needs), 40) + ")"
 	}
 	return ""
 }

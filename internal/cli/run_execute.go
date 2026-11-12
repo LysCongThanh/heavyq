@@ -3,11 +3,13 @@ package cli
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/LysCongThanh/heavyq/internal/config"
 	"github.com/LysCongThanh/heavyq/internal/history"
 	"github.com/LysCongThanh/heavyq/internal/ledgerindex"
+	"github.com/LysCongThanh/heavyq/internal/redact"
 	"github.com/LysCongThanh/heavyq/internal/remote"
 	"github.com/LysCongThanh/heavyq/internal/runident"
 )
@@ -17,7 +19,9 @@ func (r *run) execute(c *claim) int {
 	waited := time.Since(r.t0)
 	co := r.checkoutFor(c.machine) // the code the command is about to see
 	r.announceAdmitted(c, waited, co)
-	warnShellPipe(r.stderr, r.opts.Argv)
+	if !r.out.mode.Terse() { // an agent reads it in the digest (digestRan), not as a line of its own
+		warnShellPipe(r.stderr, r.opts.Argv)
+	}
 	runStart := time.Now()
 	var rc int
 	if c.machine == config.LocalName {
@@ -71,7 +75,7 @@ func (r *run) runRemote(c *claim) int {
 	name := filepath.Base(r.pl.repo)
 	timeout := r.cfg.Queue.ProbeTimeout.Duration * 6
 	if err := remote.Push(m, r.pl.repo, name, r.pl.sha, r.pl.sha[:12], timeout); err != nil {
-		fmt.Fprintln(r.stderr, "heavyq:", err)
+		r.setupError(err)
 		return ExitRemoteSetup
 	}
 	baseRef := ""
@@ -85,7 +89,7 @@ func (r *run) runRemote(c *claim) int {
 	}
 	for _, s := range r.pl.siblings {
 		if err := remote.Push(m, s.Path, s.Name, s.SHA, s.SHA[:12], timeout); err != nil {
-			fmt.Fprintln(r.stderr, "heavyq:", err)
+			r.setupError(err)
 			return ExitRemoteSetup
 		}
 	}
@@ -105,18 +109,30 @@ func (r *run) runRemote(c *claim) int {
 	set, unset := identityEnv(r.cfg.Cache.Env)
 	job, err := remote.StartJob(remote.JobSpec{Machine: m, Repo: name, SHA: r.pl.sha, Lane: r.me.Lane, Slot: c.slot,
 		Argv: r.opts.Argv, Subdir: r.pl.subdir, Siblings: sibs, BaseRef: baseRef, BaseSHA: r.pl.baseSHA,
-		Env: set, Unset: unset, Stdout: jobOut, Stderr: jobErr})
+		Env: set, Unset: unset, Quiet: r.out.mode.Terse(), Stdout: jobOut, Stderr: jobErr})
 	if err != nil {
-		fmt.Fprintln(r.stderr, "heavyq:", err)
+		r.setupError(err)
 		return ExitRemoteSetup
 	}
 	rc := r.supervise(job.Signal, job.Wait)
-	switch rc {
+	switch rc { // an agent reads these in the digest
 	case remote.ExitSlotBusy, remote.ExitSetupFailed:
-		fmt.Fprintf(r.stderr, "heavyq: remote setup on %s failed (job code %d); the command did not run\n", c.machine, rc)
+		r.note("remote setup on %s failed (job code %d); the command did not run", c.machine, rc)
 		return ExitRemoteSetup
 	case remote.ExitConnectionLost:
-		fmt.Fprintf(r.stderr, "heavyq: connection to %s lost; the remote side stops the command\n", c.machine)
+		r.note("connection to %s lost; the remote side stops the command", c.machine)
 	}
 	return rc
+}
+
+// setupError says why a remote run could not be set up: git's whole message
+// for a person, one bounded line for an agent (the digest says the rest).
+func (r *run) setupError(err error) {
+	msg := err.Error()
+	if r.out.mode.Terse() {
+		if msg = redact.OneLine(msg); len(msg) > 300 {
+			msg = strings.ToValidUTF8(msg[:297], "") + "..."
+		}
+	}
+	fmt.Fprintln(r.stderr, "heavyq:", msg)
 }

@@ -15,7 +15,7 @@ func TestHookRewriterIsTheRealHookDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HEAVYQ_LANE", "")
-	rewrite := hookRewriter(&config.Config{}, root)
+	rewrite := hookRewriter(&config.Config{Hook: config.HookConfig{Binary: "heavyq"}}, root) // the binary as on PATH
 	got, approved, wrapped := rewrite("go test ./...")
 	if !wrapped || approved || !strings.HasPrefix(got, "heavyq 4 --lane api --max-wait ") || !strings.HasSuffix(got, " -- go test ./...") {
 		t.Errorf("rewrite = %q approved=%v wrapped=%v", got, approved, wrapped)
@@ -26,7 +26,7 @@ func TestHookRewriterIsTheRealHookDecision(t *testing.T) {
 	if _, _, wrapped := rewrite("heavyq 4 -- go test ./..."); wrapped {
 		t.Error("an already wrapped command is left alone")
 	}
-	allow := hookRewriter(&config.Config{Hook: config.HookConfig{Permission: "allow"}}, root)
+	allow := hookRewriter(&config.Config{Hook: config.HookConfig{Binary: "heavyq", Permission: "allow"}}, root)
 	if _, approved, wrapped := allow("go test ./..."); !wrapped || !approved {
 		t.Errorf("hook.permission = allow approves what it rewrites: approved=%v wrapped=%v", approved, wrapped)
 	}
@@ -45,7 +45,7 @@ func TestPermissionResults(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := &config.Config{}
+	cfg := &config.Config{Hook: config.HookConfig{Binary: "heavyq"}} // the binary as on PATH (see the test below)
 
 	if res := permissionResults(cfg, root, []string{"go test ./..."}); res.Skipped == "" || len(res.Found) != 0 {
 		t.Errorf("no sign of Claude Code: skipped, not nagged: %+v", res)
@@ -68,14 +68,14 @@ func TestPermissionResults(t *testing.T) {
 		t.Errorf("exact wrapped prefix: %+v", res.Found)
 	}
 	settings(`{"permissions":{"allow":["Bash(heavyq item:*)"]},` + hook + `}`)
-	approving := &config.Config{Hook: config.HookConfig{Permission: "allow"}}
+	approving := &config.Config{Hook: config.HookConfig{Binary: "heavyq", Permission: "allow"}}
 	if res := permissionResults(approving, root, []string{"go test ./..."}); len(res.Found) != 0 {
 		t.Errorf("hook.permission = allow: %+v", res.Found)
 	}
 	// A hook the config disables rewrites nothing, so the plain rule is enough.
 	off := false
 	settings(`{"permissions":{"allow":["Bash(go test:*)","Bash(heavyq item:*)"]},` + hook + `}`)
-	if res := permissionResults(&config.Config{Hook: config.HookConfig{Enabled: &off}}, root, []string{"go test ./..."}); len(res.Found) != 0 {
+	if res := permissionResults(&config.Config{Hook: config.HookConfig{Binary: "heavyq", Enabled: &off}}, root, []string{"go test ./..."}); len(res.Found) != 0 {
 		t.Errorf("hook disabled: %+v", res.Found)
 	}
 
