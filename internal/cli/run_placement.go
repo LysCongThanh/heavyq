@@ -28,6 +28,7 @@ type placement struct {
 	refIsHead   bool
 	localWhy    string // non-empty: local is not an eligible machine
 	candidates  []string
+	lacking     map[string][]string // remotes left out: a tool the run needs is not there (placeByTools)
 }
 
 // preparePlacement resolves the target machine set for o.
@@ -144,32 +145,30 @@ func (p *placement) refreshLocal() {
 
 // machines lists the candidate machines of the target, in the order the
 // scheduler tries them: for a list, the list's own order (the first that fits
-// wins, see evaluate). Local is left out while it is not eligible (localWhy).
+// wins, see evaluate). Local is left out while it is not eligible (localWhy),
+// and so is a remote that lacks a tool the run needs (lacking).
 func (p *placement) machines(cfg *config.Config) []string {
-	if ms := config.MachineList(p.target); ms != nil {
-		out := make([]string, 0, len(ms))
+	out := []string{}
+	switch ms := config.MachineList(p.target); {
+	case ms != nil:
 		for _, m := range ms {
 			if m != config.LocalName || p.localWhy == "" {
 				out = append(out, m)
 			}
 		}
-		return out
-	}
-	switch p.target {
-	case "local":
-		return []string{config.LocalName}
-	case "auto":
-		var out []string
+	case p.target == "local":
+		out = append(out, config.LocalName)
+	case p.target == "auto":
 		if p.localWhy == "" {
 			out = append(out, config.LocalName)
 		}
 		for _, r := range cfg.Remotes {
 			out = append(out, r.Name)
 		}
-		return out
 	default:
-		return []string{p.target}
+		out = append(out, p.target)
 	}
+	return p.withoutLacking(out)
 }
 
 // autoEligible reports the repo root when a default ticket may be placed

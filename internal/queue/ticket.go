@@ -33,6 +33,9 @@ type Ticket struct {
 	Pools map[string][]string `json:"pools,omitempty"`
 	// With are the pinned --with sibling repositories, "name@sha12".
 	With []string `json:"with,omitempty"`
+	// Lacks are the remotes left out of Candidates because a tool the run needs is not on the PATH a job
+	// gets there: remote -> those tools. Status and why read them; nothing probes for them.
+	Lacks map[string][]string `json:"lacks,omitempty"`
 
 	Machine   string    `json:"machine,omitempty"`
 	Slot      string    `json:"slot,omitempty"`

@@ -109,6 +109,7 @@ func waitingSnapshots(cfg *config.Config, qs queue.Snapshot, probes *probeCache,
 		for m := range blocked {
 			w.Reasons[m] = behindReason(ahead, m)
 		}
+		addLacksReasons(w.Reasons, t.Lacks)
 		head := false
 		for _, op := range opps {
 			head = head || op.Head
