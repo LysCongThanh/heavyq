@@ -51,7 +51,7 @@ func RunLifeline(argv []string) int {
 	_ = os.Unsetenv(lifelineEnv)
 	syscall.CloseOnExec(lifelineFD)
 	line := os.NewFile(lifelineFD, "heavyq-lifeline")
-	becomeSubreaper()
+	subreaper := becomeSubreaper()
 	// heavyq forwards SIGTERM, which goes on to the command. A terminal's
 	// SIGINT, SIGQUIT and SIGHUP reach the command by themselves (same process
 	// group), and heavyq turns them into SIGTERM: they must not stop us first.
@@ -86,7 +86,7 @@ func RunLifeline(argv []string) int {
 			close(stopped)
 		}()
 	}
-	code := reapUntil(cmd.Process.Pid)
+	code := reapUntil(cmd.Process.Pid, subreaper)
 	select {
 	case <-broke:
 		// heavyq is gone and the command ended (most likely of our SIGTERM):
@@ -98,13 +98,20 @@ func RunLifeline(argv []string) int {
 	return code
 }
 
-// reapUntil waits for every child of this process (the command and, on Linux,
-// the orphans it adopted) until the command itself has ended, and returns the
-// command's exit code.
-func reapUntil(child int) int {
+// reapUntil waits for every child of this process (the command and, as a
+// subreaper, the orphans it adopted) until the command itself has ended, and
+// returns the command's exit code. Without a subreaper (macOS) it waits for the
+// command alone: there are no adopted orphans, and a wait for any child would
+// also reap the ps that procinfo runs while stopping the tree, which then
+// fails and reports live processes as gone.
+func reapUntil(child int, subreaper bool) int {
+	target := child
+	if subreaper {
+		target = -1
+	}
 	for {
 		var ws syscall.WaitStatus
-		pid, err := syscall.Wait4(-1, &ws, 0, nil)
+		pid, err := syscall.Wait4(target, &ws, 0, nil)
 		switch {
 		case errors.Is(err, syscall.EINTR):
 			continue

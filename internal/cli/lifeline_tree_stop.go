@@ -61,14 +61,25 @@ func signalPids(pids []int, sig syscall.Signal) {
 // nothing is left or lifelineKillFor has passed.
 func stopOwnTree() {
 	t := &lifelineTree{self: os.Getpid(), seen: map[int]bool{}}
+	frozen := map[int]bool{}
 	for i := 0; i < 50; i++ {
 		before := len(t.seen)
-		signalPids(t.live(), syscall.SIGSTOP)
+		for _, pid := range t.live() {
+			_ = syscall.Kill(pid, syscall.SIGSTOP)
+			frozen[pid] = true
+		}
 		if i > 0 && len(t.seen) == before {
 			break
 		}
 	}
+	// Every process stopped above gets SIGTERM and SIGCONT, whatever the next
+	// scan says: one left stopped would never end before the SIGKILL pass.
 	pids := t.live()
+	for pid := range frozen {
+		if !t.seen[pid] {
+			pids = append(pids, pid)
+		}
+	}
 	signalPids(pids, syscall.SIGTERM)
 	signalPids(pids, syscall.SIGCONT)
 	for deadline := time.Now().Add(lifelineGrace); len(t.live()) > 0 && time.Now().Before(deadline); {
