@@ -60,8 +60,8 @@ What a remote run sees, and what it doesn't:
   connection drops, the remote stops the process group of the command (or of the `cache_hook` running before
   it), frees the slot and removes the checkout. Exit 255 means the connection was lost; a command that exits
   255 (or 97, 98) itself is reported as 96. A job whose remote side dies without its cleanup (a reboot, a
-  SIGKILL there) is reclaimed by the next job on that machine. Shipped commits are kept as refs for 30 days
-  after their commit date, which keeps later pushes small.
+  SIGKILL there) is reclaimed by the next job on that machine. The bare repo keeps refs to the 100 most
+  recently committed shipped commits, which keeps later pushes small; older ones are dropped.
 
 ## An ordered list of machines
 
