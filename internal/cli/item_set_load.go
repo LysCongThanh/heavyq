@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/LysCongThanh/heavyq/internal/anchor"
@@ -29,7 +30,7 @@ type itemSet struct {
 	repo  *repoconfig.Repo // heavyq.toml (or the detected default gate); nil when there is none
 	file  *anchor.File
 	store *lease.Store
-	// subjects caches the identity of each work tree looked at, by root.
+	// subjects caches the identity of each work tree looked at, by root and scope.
 	subjects map[string]proof.Subject
 	// worktrees is `git worktree list`, read when a lane's tree is needed.
 	worktrees []string
@@ -66,12 +67,39 @@ func loadItemSet(cfg *config.Config, dir string) (*itemSet, error) {
 }
 
 // subject is the identity of the code in work tree root, cached.
-func (s *itemSet) subject(root string) proof.Subject {
-	if sub, ok := s.subjects[root]; ok {
+func (s *itemSet) subject(root string) proof.Subject { return s.scopedSubject(root, nil) }
+
+// proofSubject is the identity of the code in work tree root that proof p is judged on: the files named by the
+// `paths` of the gate p stands for, else the whole tree. A gate with `with` siblings carries their pinned commits,
+// exactly as the gate's runs record them (gateSubject).
+func (s *itemSet) proofSubject(root string, p anchor.Proof) proof.Subject {
+	if p.Kind != anchor.ProofGate {
+		return s.subject(root)
+	}
+	g, ok := proofGate(s, p.Value)
+	if !ok {
+		return s.subject(root)
+	}
+	if len(g.With) == 0 {
+		return s.scopedSubject(root, g.Paths)
+	}
+	key := root + "\x00gate:" + g.Name
+	if sub, ok := s.subjects[key]; ok {
 		return sub
 	}
-	sub := subjectOf(s.cfg, root)
-	s.subjects[root] = sub
+	sub := gateSubject(s.cfg, root, g)
+	s.subjects[key] = sub
+	return sub
+}
+
+// scopedSubject is subject for the code a gate's `paths` (scope) name, cached by work tree and scope.
+func (s *itemSet) scopedSubject(root string, scope []string) proof.Subject {
+	key := root + "\x00" + strings.Join(scope, "\x00")
+	if sub, ok := s.subjects[key]; ok {
+		return sub
+	}
+	sub := subjectOfWith(s.cfg, root, scope, nil)
+	s.subjects[key] = sub
 	return sub
 }
 
@@ -140,7 +168,7 @@ func (s *itemSet) rows(recs []history.Record, now time.Time, heldOnly bool) ([]i
 			root = s.laneTree(l.Lane, recs)
 		}
 		proofEv := itemstatus.Evidence{Declared: it.Proof.Kind != ""}
-		if !heldOnly || live || m.Blocked || it.Checked || it.Needs != "" {
+		if !heldOnly || live || m.Blocked || m.Done || it.Checked || it.Needs != "" {
 			proofEv = ev.of(it, root)
 		}
 		st := itemstatus.Derive(itemstatus.Input{Item: it, Lease: l, Mark: m, Proof: proofEv, Now: now})

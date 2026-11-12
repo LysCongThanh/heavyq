@@ -45,7 +45,8 @@ heavyq status                            # what runs, what waits, and why
 
 **Prove.** A gate in `heavyq.toml` (or one detected from `go.mod`, `package.json`, `pytest`, `Cargo.toml`)
 says what "done" means. `gate status` answers from the ledger in about 20 ms, for the exact tree checked
-out now, uncommitted edits included.
+out now, uncommitted edits included; a gate that lists its `paths` is proven by those files only, so a docs-only
+commit keeps the proof.
 
 ```bash
 heavyq gate status    # PROVEN or NOT PROVEN on this tree; exit 0 or 1
@@ -53,7 +54,7 @@ heavyq gate run       # run what is not proven yet, through the queue, cached
 ```
 
 **Steer.** When the caller is an agent, heavyq says little and ends with a digest the agent can act on.
-Work items (`heavyq item ls|claim|release|done|block`: claim, prove, finish) are in [docs/items.md](docs/items.md).
+Work items (`heavyq item ls|claim|release|done|block|sync`: claim, prove, finish) are in [docs/items.md](docs/items.md).
 `heavyq brief` is the thread of the work in 300 tokens, injected after every compaction; `heavyq steer guard` adds a
 Stop gate that will not let an agent stop while the item it holds is unproven ([docs/steer.md](docs/steer.md)).
 
@@ -70,7 +71,9 @@ next: fix the failure above, then re-run this command
 ![heavyq dashboard: machines, running and waiting jobs with reasons, usage outside the queue](docs/dashboard.png)
 
 `heavyq dash` is read-only; `heavyq dash --control` lets the page cancel jobs, change priorities and pause
-machines. It listens on loopback only. See [docs/dashboard.md](docs/dashboard.md).
+machines. It listens on loopback only. See [docs/dashboard.md](docs/dashboard.md). From a terminal,
+`heavyq retarget <pid> --remote WHERE` moves a waiting job to other machines without cancelling it
+([docs/remote.md](docs/remote.md#moving-a-waiting-ticket-heavyq-retarget)).
 
 ## Documentation
 
@@ -85,7 +88,7 @@ machines. It listens on loopback only. See [docs/dashboard.md](docs/dashboard.md
 | Receipts: a shareable, privacy-rounded summary (`heavyq receipts --share`) | [docs/receipts.md](docs/receipts.md) |
 | Ledger tail reader, indexes, `heavyq doctor --reindex` | [docs/ledger.md](docs/ledger.md) |
 | Cache and coalescing: never run the same gate twice | [docs/cache-and-coalescing.md](docs/cache-and-coalescing.md) |
-| Spare machines over SSH, by exact commit | [docs/remote.md](docs/remote.md) |
+| Spare machines over SSH, by exact commit, only where the run's tools resolve (`--tools`) | [docs/remote.md](docs/remote.md) |
 | Pools: ports, databases, browsers handed out to parallel agents | [docs/pools.md](docs/pools.md) |
 | Mentor: break repeat failures, measured with a holdout (`heavyq mentor`) | [docs/mentor.md](docs/mentor.md) |
 | Dashboard, JSON snapshot, control API | [docs/dashboard.md](docs/dashboard.md) |

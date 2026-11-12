@@ -28,6 +28,10 @@ func (r *run) waitForTurn() (*claim, int) {
 			r.cancelled = true
 			return nil, ExitCancelled
 		}
+		if rc := r.reloadConfig(); rc != 0 {
+			return nil, rc
+		}
+		r.applyRetarget() // heavyq retarget, vetted with the config just reloaded: new machines count from this round
 		r.probes.refresh(r.cfg, r.me.Candidates)
 		if len(r.pl.siblings) > 0 || !r.pl.refIsHead {
 			r.pl.refreshLocal()
@@ -35,7 +39,7 @@ func (r *run) waitForTurn() (*claim, int) {
 				r.giveUp("code changed while waiting (%s); giving up", r.pl.localWhy)
 				return nil, ExitUsage
 			}
-			if ms := r.pl.machines(r.cfg); !slices.Equal(ms, r.me.Candidates) {
+			if ms := r.pl.machines(); !slices.Equal(ms, r.me.Candidates) {
 				// Other waiters schedule against the ticket file: round publishes it.
 				r.me.Candidates, r.candidatesMoved = ms, true
 			}
@@ -51,6 +55,11 @@ func (r *run) waitForTurn() (*claim, int) {
 				return nil, rc
 			}
 			return c, 0
+		}
+		if r.moved { // heavyq retarget: the new machines get their own probe and remote-down clock
+			r.moved = false
+			downSince, lastDownWarn = time.Time{}, time.Time{}
+			r.probes.refresh(r.cfg, r.me.Candidates)
 		}
 		now := time.Now()
 		r.out.nar.observe(now, waitView{pos: pos, total: total, target: r.pl.target, prio: r.me.Prio,
@@ -84,6 +93,9 @@ func (r *run) round(headSince *time.Time) (*claim, int, int, []*queue.Ticket, er
 			fmt.Fprintf(r.stderr, "heavyq: priority changed to %d by an operator\n", p)
 		}
 	}
+	if r.moved { // heavyq retarget moved it right before this round (applyRetarget)
+		*headSince = time.Time{} // the anti-starvation clock restarts on the new machines
+	}
 	snap, err := r.q.List()
 	if err != nil {
 		return nil, 0, 0, nil, err
@@ -92,19 +104,18 @@ func (r *run) round(headSince *time.Time) (*claim, int, int, []*queue.Ticket, er
 	if pos == 0 {
 		return nil, 0, 0, nil, fmt.Errorf("our ticket disappeared from %s", r.q.Path)
 	}
-	opps, _ := schedule.Opportunities(r.me, skipPoolBlocked(r.setForAhead(ahead), r.me, ahead), slotCounts(r.cfg))
-	head := false
-	for _, op := range opps {
-		head = head || op.Head
-	}
+	opps, _, head := admissionOpportunities(r.cfg, r.me, ahead, r.setForAhead(ahead))
 	was := *headSince
 	if !head {
 		*headSince = time.Time{}
 	} else if headSince.IsZero() {
 		*headSince = time.Now()
 	}
-	if !was.Equal(*headSince) || r.candidatesMoved { // publish the anti-starvation clock and the machines for status / dash / other waiters
-		r.me.HeadSince = *headSince
+	// Publish the anti-starvation clock, the config this round decides with and
+	// the machines the ticket may use now, for status / why / dash and the other
+	// waiters, which schedule against the ticket file.
+	if !was.Equal(*headSince) || r.me.ConfigSum != r.cfg.Origin.Sum || r.candidatesMoved {
+		r.me.HeadSince, r.me.ConfigSum = *headSince, r.cfg.Origin.Sum
 		if r.q.Rewrite(r.me) == nil {
 			r.candidatesMoved = false
 		}
@@ -186,17 +197,30 @@ func (r *run) checkRemoteDown(since, lastWarn *time.Time) int {
 	if since.IsZero() {
 		*since = now
 	}
-	down := now.Sub(*since)
+	down, names := now.Sub(*since), downNames(r.cfg, rem)
 	if down >= r.cfg.Queue.RemoteDownMax.Duration {
-		r.giveUp("%s unreachable for %s; giving up", strings.Join(rem, ", "), fmtDur(down))
+		r.giveUp("%s unreachable for %s; giving up", names, fmtDur(down))
 		return ExitRemoteDown
 	}
 	if !r.out.mode.Terse() && now.Sub(*lastWarn) >= downWarnEvery { // an agent hears it in the digest
-		fmt.Fprintf(r.stderr, "heavyq: %s unreachable (%s); exit %d after %s\n", strings.Join(rem, ", "),
+		fmt.Fprintf(r.stderr, "heavyq: %s unreachable (%s); exit %d after %s\n", names,
 			fmtDur(down), ExitRemoteDown, fmtDur(r.cfg.Queue.RemoteDownMax.Duration))
 		*lastWarn = now
 	}
 	return 0
+}
+
+// downNames lists the remotes a remote-only ticket waits for, marking those an
+// edit removed from the config while it waited: they are down for it too.
+func downNames(cfg *config.Config, rem []string) string {
+	out := make([]string, len(rem))
+	for i, n := range rem {
+		out[i] = n
+		if _, ok := cfg.Machine(n); !ok {
+			out[i] += " (not in the config)"
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func describeAhead(ahead []*queue.Ticket) string {

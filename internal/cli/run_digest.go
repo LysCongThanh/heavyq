@@ -20,13 +20,20 @@ const nextRetryLater = "retry later; don't bypass heavyq"
 // run was placed and the turn it got. For an agent: the one line that opens
 // the run, with the command, lane and tree, so it sits at the head of the
 // output (agents that truncate a failing command's output keep head and tail).
+// A run that goes to a remote with uncommitted edits says they stay behind (see
+// run_unshipped_edits.go): a line of its own for a person, a part of the running
+// line for an agent, whose three-line budget has no room for another.
 func (r *run) announceAdmitted(c *claim, waited time.Duration, co gitutil.Checkout) {
+	left := r.unshippedEdits(c.machine)
 	if !r.out.mode.Terse() {
 		if r.pl.defaultMode && c.machine != config.LocalName {
 			fmt.Fprintf(r.stderr, "heavyq: placed on %s by score (clean repo, commit %.12s; force local with --remote local)\n", c.machine, r.pl.sha)
 		}
 		fmt.Fprintf(r.stderr, "heavyq: our turn after %s (prio %d, lane %s, %s/%s): %s\n",
 			fmtDur(waited), r.me.Prio, r.me.Lane, c.machine, c.slot, redact.OneLine(r.me.Cmd))
+		if left > 0 {
+			fmt.Fprint(r.stderr, unshippedWarning(left, c.machine))
+		}
 		return
 	}
 	extra := ""
@@ -35,6 +42,9 @@ func (r *run) announceAdmitted(c *claim, waited time.Duration, co gitutil.Checko
 	}
 	if r.out.nar.queued {
 		extra += ", waited " + fmtDur(waited)
+	}
+	if left > 0 {
+		extra += ", " + uncommittedFiles(left) + " not shipped"
 	}
 	fmt.Fprintf(r.stderr, "heavyq: running %s (p%d, lane %s, %s/%s%s)\n",
 		redact.OneLine(r.me.Cmd), r.me.Prio, r.me.Lane, c.machine, c.slot, extra)
@@ -101,13 +111,21 @@ const (
 // failNext is the one thing to do after a command failed.
 func (r *run) failNext(rc int, machine string) string {
 	switch {
+	case rc == 127 && machine != config.LocalName:
+		return "command not found on " + machine + "; install it there or add its directory to that remote's env_path (heavyq doctor lists its tools), then re-run"
 	case rc == 127:
 		return "command not found; check its name and PATH, then re-run"
 	case rc == 126:
 		return "command is not executable; check its permissions, then re-run"
 	case rc == ExitConnLost && machine != config.LocalName:
 		return "the connection to " + machine + " was lost; retry, or add --remote local"
-	case r.opts.Gate != "":
+	}
+	if machine != config.LocalName {
+		if next := r.baseRefNext(); next != "" {
+			return next
+		}
+	}
+	if r.opts.Gate != "" {
 		return "fix the failure above, then run: heavyq gate run " + r.opts.Gate
 	}
 	return "fix the failure above, then re-run this command"

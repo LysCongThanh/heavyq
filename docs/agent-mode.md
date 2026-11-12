@@ -49,6 +49,11 @@ heavyq: PASS go test ./... · tree 3f2a9c1d7b0e · 41s (waited 2m5s)
 
 - **The running line opens the output.** Claude Code keeps only about 10,000 characters (head and tail)
   of a failing command's output, so the first line and the digest are the parts that survive.
+- **Edits a remote leaves behind are in the running line.** A run admitted to a remote with uncommitted
+  tracked changes or untracked files that git does not ignore ends the running line with
+  `, 3 uncommitted files not shipped` (before the closing parenthesis): the remote runs the committed tree, so a
+  pass says nothing about those files. It is part of the line, not a line of its own, so the budget below holds.
+  See [remote.md](remote.md).
 - **Waiting is quiet.** The first progress line comes after 2 s of waiting; a heartbeat
   (`heavyq: still queued #2 of 4 after 5m0s ...`) follows at 5 minutes and every 5 minutes after. An admission
   within 2 s says nothing but the running line. The heartbeat starts at 5 minutes, not 60 s: a 60 s one makes a
@@ -80,7 +85,7 @@ next: fix the failure above, then re-run this command
 |---|---|---|
 | `PASS` | the command exited 0 | none |
 | `PASS?` | it exited 0, but its output has a shell "command not found" line (`sh: 1: tsc: not found`, `bash: line 1: tsc: command not found`, `zsh: command not found: tsc`): usually a pipeline (`a \| tail`) whose last stage succeeded. The second line quotes the offending line. The run is recorded as `suspect` (never as proof) and not cached. `--strict`, gates and item proofs make it `FAIL` with exit 127 | install the missing tool where it ran, or make the pipe fail (`bash -o pipefail -c`), then re-run |
-| `FAIL` | it exited non-zero (header shows `exit N`) | fix, then re-run (`... then run: heavyq gate run <name>` under `--gate`); 127 and 126 say what is wrong; 255 from a remote says the connection was lost |
+| `FAIL` | it exited non-zero (header shows `exit N`) | fix, then re-run (`... then run: heavyq gate run <name>` under `--gate`); 127 and 126 say what is wrong; 255 from a remote says the connection was lost; a remote run whose output says `origin/<branch>` is missing there says to re-run with `--base-ref origin/<branch>` ([remote](remote.md)) |
 | `REUSED` | the result of an identical run on this exact tree was replayed | none when it passed: the second line says `already passed on this exact tree at <time> (lane X); do not re-run`. A replayed failure says `already failed (exit N) ...` and ends with `next: change the code, then re-run this command` |
 | `NOT RUN` | heavyq gave up before the command ran: `--max-wait` (75), remotes down (76), remote setup failed (77), the work tree changed while waiting or the queue itself failed (2) | 75: `retry later; don't bypass heavyq`. 76 and 77: retry later or add `--remote local`. 2: ``run it again; if that repeats, `heavyq why` explains the queue`` |
 | `CANCELLED` | an operator cancelled it (78) | `cancelled by operator; ask before re-running` |

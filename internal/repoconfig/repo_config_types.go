@@ -60,6 +60,12 @@ type Gate struct {
 	// NeedGH: the commands use the GitHub CLI login of this machine, so the
 	// gate runs here (--need-gh).
 	NeedGH bool
+	// Tools are commands every command of the gate needs on the machine it
+	// runs on; a remote without one is skipped (--tools, docs/remote.md).
+	Tools []string
+	// Paths are the files whose content is the gate's proof identity: globs relative to the repository root
+	// (see package gatepaths). A commit that changes none of them keeps the gate proven. Empty: the whole tree.
+	Paths []string
 	// Detected marks the default gate Detect made up from files at the git
 	// root because the repository has no heavyq.toml; Sources names those
 	// files. Both are zero for a gate read from a file.
@@ -87,8 +93,22 @@ const (
 	MaxIterations        = 20
 )
 
-// Items is the [items] section: the limits `heavyq item claim` holds an item to.
+// The values of [items] tick: whether `heavyq item done` ticks the box in the anchor file.
+const (
+	// TickAuto ticks unless the repository has more than one work tree: parallel lanes
+	// ticking adjacent lines of one file conflict when their branches merge (#119).
+	TickAuto = "auto"
+	// TickAlways ticks whatever the work trees are.
+	TickAlways = "always"
+	// TickNever only records the done in the events log; `heavyq item sync` ticks.
+	TickNever = "never"
+)
+
+// Items is the [items] section: the limits `heavyq item claim` holds an item to,
+// and whether `heavyq item done` ticks the box.
 type Items struct {
+	// Tick is TickAuto (the default), TickAlways or TickNever.
+	Tick string
 	// MaxProofShare is the share of the lease budget (30 min) that the expected
 	// proof time may use, in (0, 1].
 	MaxProofShare float64
@@ -99,7 +119,7 @@ type Items struct {
 
 // DefaultItems are the limits when [items] is absent or leaves a key out.
 func DefaultItems() Items {
-	return Items{MaxProofShare: DefaultMaxProofShare, Iterations: DefaultIterations}
+	return Items{MaxProofShare: DefaultMaxProofShare, Iterations: DefaultIterations, Tick: TickAuto}
 }
 
 // ItemLimits is the [items] limits of r, the defaults when r is nil (no
@@ -148,6 +168,7 @@ type rawProof struct {
 type rawItems struct {
 	MaxProofShare *float64 `toml:"max_proof_share"`
 	Iterations    *int     `toml:"iterations"`
+	Tick          *string  `toml:"tick"`
 }
 
 type rawGate struct {
@@ -159,6 +180,8 @@ type rawGate struct {
 	Needs  []string `toml:"needs"`
 	With   []string `toml:"with"`
 	NeedGH bool     `toml:"need_gh"`
+	Tools  []string `toml:"tools"`
+	Paths  []string `toml:"paths"`
 }
 
 type rawAnchor struct {

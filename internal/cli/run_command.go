@@ -18,21 +18,28 @@ import (
 
 // run is the state of one `heavyq <prio> -- cmd` invocation.
 type run struct {
-	cfg    *config.Config
-	opts   runOptions
-	pl     *placement
-	q      *queue.Dir
-	me     *queue.Ticket
-	probes *probeCache
-	sigs   chan os.Signal
-	stderr io.Writer
-	t0     time.Time
-	start  string      // our process start token
-	cache  *cacheState // nil without --cache
+	cfg *config.Config
+	// cfgWatch re-reads the config file while the ticket waits (run_config_reload.go);
+	// poolRefusal is the last reason an edit was refused for its pools, said once.
+	cfgWatch    *config.Watch
+	poolRefusal string
+	opts        runOptions
+	pl          *placement
+	q           *queue.Dir
+	me          *queue.Ticket
+	probes      *probeCache
+	sigs        chan os.Signal
+	stderr      io.Writer
+	t0          time.Time
+	start       string      // our process start token
+	cache       *cacheState // nil without --cache
 	// interrupted: a signal stopped the command, so its result is not real.
 	interrupted bool
 	// cancelled: an operator stopped the ticket (heavyq cancel / dashboard).
 	cancelled bool
+	// moved: heavyq retarget moved the ticket to other machines in the last
+	// round; waitForTurn then starts its remote-down clock over (run_retarget.go).
+	moved bool
 	// tree is the local command's process tree (nil for remote runs); an
 	// operator cancel signals all of it, not just the direct child.
 	tree *processTree
@@ -50,6 +57,9 @@ type run struct {
 	// candidatesMoved: the machines the ticket may use changed while it waited
 	// and the ticket file does not say so yet (round rewrites it).
 	candidatesMoved bool
+	// scope is the `paths` of the gate this run proves, read once (see gatePaths).
+	scope     []string
+	scopeRead bool
 	// base is the --base-ref commit the command ran against, fixed when it
 	// started (remote: the one its job was given, "" when it got none), so a
 	// fetch during the run does not change what the ledger says. baseFixed
@@ -93,8 +103,8 @@ func runCommandWith(cfg *config.Config, args []string, stderr io.Writer, got **r
 		return ExitUsage
 	}
 	r := &run{cfg: cfg, opts: o, pl: pl, q: q, stderr: stderr, t0: time.Now(), start: start,
-		probes: newProbeCache(cfg.Queue.ProbeTimeout.Duration),
-		sigs:   make(chan os.Signal, 4), scan: &suspectScan{}}
+		probes: newProbeCache(cfg.Queue.ProbeTimeout.Duration), cfgWatch: config.NewWatch(cfg),
+		sigs: make(chan os.Signal, 4), scan: &suspectScan{}}
 	*got = r
 	r.out = newRunOutput(mode, o.Digest, stderr, r.t0, o.Lane)
 	defer r.out.discardLog()
@@ -109,9 +119,16 @@ func runCommandWith(cfg *config.Config, args []string, stderr io.Writer, got **r
 	// Probe remotes once before enqueuing, outside the mutex, so a hanging
 	// ssh never delays anyone else's scheduling round.
 	r.probes.refresh(cfg, pl.candidates)
+	repo, commit := pl.shipped()             // what a later move to a remote (heavyq retarget) would ship
+	if err := r.placeByTools(); err != nil { // before queueing: nothing is shipped to a remote that cannot run it
+		return r.toolsFail(err)
+	}
 	r.me = &queue.Ticket{
 		Pid: os.Getpid(), Start: start, Lane: o.Lane, Prio: o.Prio, Light: o.Light,
 		Target: pl.target, Candidates: pl.candidates, Since: r.t0, Cmd: queue.TruncateCmd(o.Argv), With: siblingLabels(pl.siblings),
+		ConfigSum: cfg.Origin.Sum,
+		Repo:      repo, Commit: commit,
+		Lacks: pl.lacking,
 	}
 	if err := r.preparePools(); err != nil {
 		return usageFail(stderr, mode, err)

@@ -7,8 +7,10 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/LysCongThanh/heavyq/internal/config"
+	"github.com/LysCongThanh/heavyq/internal/gatepaths"
 	"github.com/LysCongThanh/heavyq/internal/pools"
 	"github.com/LysCongThanh/heavyq/internal/repoconfig"
+	"github.com/LysCongThanh/heavyq/internal/toolcheck"
 )
 
 // The Go types say which keys exist and their types. What only the validators know (required keys, ranges,
@@ -61,6 +63,16 @@ func patchRepoFile(root *jsonschema.Schema) {
 	with.Description = `Sibling repositories every command needs next to this one, "name@ref" (a directory next to the repository, or a path containing "/"; ref defaults to HEAD). Passed to the run as --with: pinned to a commit, shipped with it on remote runs, and part of the proof identity.`
 	with.Items.MinLength = u64(1)
 	prop(gate, "need_gh").Description = "The commands use the GitHub CLI with this machine's login, so the gate runs here only (--need-gh). Not combinable with a named remote."
+	tools := prop(gate, "tools")
+	tools.Description = `Commands every command of the gate needs on the machine it runs on, besides the one it starts, for example ["envsubst", "initdb"]. Passed to the run as --tools: a remote without one on the PATH its jobs get is skipped.`
+	tools.Items.Pattern = toolcheck.NamePattern
+	paths := prop(gate, "paths")
+	paths.Description = `The files the gate's proof is made of, as globs relative to the repository root: "**/*.go", "go.mod", "docs/**". A commit or an edit that changes none of the files they name keeps the gate proven. Without paths the whole tree counts. * and ? stay inside one path component, ** is a whole component, a path without a wildcard names a file or a directory with everything below it. A list that matches no committed file proves nothing.`
+	paths.MaxItems = u64(gatepaths.MaxEntries)
+	paths.UniqueItems = true
+	paths.Items.MinLength = u64(1)
+	paths.Items.MaxLength = u64(gatepaths.MaxLen)
+	paths.Items.Pattern = `^[^/:!\\\[\]]([^\\\[\]]*[^/\\\[\]])?$`
 
 	proof := def(root, "rawProof")
 	proof.Description = "Where `heavyq item done --run` and `heavyq gate run` run proofs for this repository; the user config has the same table."
@@ -73,7 +85,11 @@ func patchRepoFile(root *jsonschema.Schema) {
 	prop(anchor, "extra").Description = "Extra read-only sources, as globs relative to the repository root."
 
 	items := def(root, "rawItems")
-	items.Description = "Limits of the claim size gate: `heavyq item claim` refuses an item whose proof is expected to outlast the lease."
+	items.Description = "Limits of the claim size gate (`heavyq item claim` refuses an item whose proof is expected to outlast the lease) and whether `heavyq item done` ticks the box."
+	tick := prop(items, "tick")
+	tick.Description = `Whether "item done" ticks the box in the anchor file: "auto" (the default) ticks unless the repository has more than one work tree, "always" ticks, "never" only records the done in the events log. Without a tick, "heavyq item sync" ticks the boxes later, once, where the anchor is committed.`
+	tick.Enum = []any{repoconfig.TickAuto, repoconfig.TickAlways, repoconfig.TickNever}
+	tick.Default = repoconfig.TickAuto
 	share := prop(items, "max_proof_share")
 	share.Description = "Share of the 30 minute lease budget the expected proof time (p50 x iterations) may use."
 	share.ExclusiveMinimum = json.Number("0")

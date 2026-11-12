@@ -98,6 +98,8 @@ remote = "local"                       # optional: local (default) | auto | <rem
 needs  = ["pg", "port:2"]              # optional: pool values each command holds while it runs (see pools.md)
 with   = ["shared-schema@v2.1.0"]      # optional: sibling repos next to this one, pinned (see remote.md)
 need_gh = false                        # optional: the commands use this machine's GitHub CLI login: run here only
+tools  = ["envsubst", "initdb"]        # optional: commands they need where they run; remotes without them are skipped
+paths  = ["**/*.go", "go.mod", "go.sum"]  # optional: the files the proof is made of (default: the whole tree)
 
 [proof]                                # optional: where proofs run (gates without a remote key, item done --run)
 remote = "auto"                        # local (default) | auto | <remote name>
@@ -121,12 +123,15 @@ max_proof_share = 1.0                  # share of the 30 min lease the expected 
 | `gate.needs` | list of strings | none | `pool` or `pool:N` entries, each pool once; every command of the gate holds them while it runs, see [pools](pools.md). With `needs`, `remote` must be `local`, `auto` or a list that names `local` (the run stays local). |
 | `gate.with` | list of strings | none | sibling repositories each command needs next to this one: `"name"` or `"name@ref"` (a directory next to the repository, or a path containing `/`). Passed to every command as `--with`: pinned at the start of the run, shipped with remote runs, and part of the proof, so a sibling at another commit is another run, and a sibling that cannot be resolved proves nothing. See [remote](remote.md#sibling-repositories---with). |
 | `gate.need_gh` | bool | `false` | the commands call the GitHub CLI with this machine's login, so the gate runs here only (passes `--need-gh`). Not with a named `remote`; it overrides a `[proof] remote` default, and `--remote <name>` on the command line is exit 2. |
+| `gate.tools` | list of strings | none | commands every command of the gate needs on the machine it runs on, besides the one it starts (a script's `envsubst`, `initdb`, GNU `sed`): plain command names (`[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}`, at most 32). Passed to every command as `--tools`: a remote where one does not resolve on the PATH its jobs get is skipped, and a named remote without one is refused before anything is shipped, so an environment gap never shows up as a red gate. Not part of the proof. See [remote](remote.md#placed-where-its-tools-are---tools). |
+| `gate.paths` | list of strings | none (the whole tree) | at most 64 globs relative to the repository root, none twice, each at most 200 bytes. `*` and `?` stay inside one path component, `**` is a whole component (`**/*.go`, `docs/**`), a path with no wildcard names a file or a directory with everything below it. No character classes, escapes, `..`, absolute paths or a trailing `/`. A gate's proof is then the content of the files they match, see [what "proven" means](#a-gate-with-paths). |
 | `pool` | tables | none | `[[pool]]` tables, as in the user config; a pool here replaces the user's pool of the same name. See [pools](pools.md). |
 | `proof.remote` | string | unset | `[proof]`: where `item done --run` and `gate run` run proofs for gates without their own `remote` key; `local`, `auto`, a remote name or an ordered list `"a,b,c"`. Overrides `[proof]` of the user config. See [items](items.md#where-the-proof-runs). |
 | `anchor.file` | string | none | relative path inside the repository |
 | `anchor.extra` | list of strings | none | relative globs inside the repository |
 | `items.iterations` | integer | `3` | 1-20; proof runs an item is expected to need; `item claim` refuses an item whose proof p50 times this is over the lease budget |
 | `items.max_proof_share` | number | `1` | above 0, at most 1; the share of the 30 minute lease that budget is |
+| `items.tick` | string | `"auto"` | `"auto"`, `"always"` or `"never"`: whether `item done` ticks the box in the anchor file. `auto` ticks unless the repository has more than one work tree, where parallel lanes ticking adjacent lines conflict at merge time; without a tick `item sync` ticks later, once. See [items](items.md#parallel-work-trees-tick-and-sync) |
 
 The file may be empty (no gates). It is at most 1 MiB and must be a regular file (a symlink to one is fine).
 
@@ -162,7 +167,7 @@ is a run of the command when all of these hold:
 
 ### What the tree id ignores
 
-heavyq writes to the work tree itself: `heavyq item done` ticks a box in the anchor file. If that changed the
+heavyq writes to the work tree itself: `heavyq item done` (or `item sync`) ticks a box in the anchor file. If that changed the
 tree id, the proof that justified `done` would read as stale the moment it was recorded. So the tree id leaves
 out a fixed set of bookkeeping paths, in the committed tree and in the edits alike:
 
@@ -189,6 +194,36 @@ the index is not one of these: changes inside it still make the tree unknown. `g
 directories; `heavyq doctor` and `heavyq init` print the line that hides them from it:
 `echo '.claude/worktrees/' >> "$(git rev-parse --git-path info/exclude)"`.
 
+### A gate with `paths`
+
+By default a gate's proof is the whole tree, so a commit that changes only `CHANGELOG.md` makes every proof stale.
+A gate that declares `paths` is proven by the files they name instead:
+
+```toml
+[[gate]]
+name  = "go"
+run   = ["go vet ./...", "go test ./..."]
+paths = ["**/*.go", "go.mod", "go.sum", "testdata/**"]
+```
+
+A commit or an uncommitted edit that changes none of those files leaves the gate proven (and `gate run` runs
+nothing); a change to any of them, or a new or deleted file among them, voids the proof. So does editing the
+list itself. Everything the commands read has to be listed: a gate that reads `heavyq.toml`, a script or a
+fixture outside `paths` would stay proven when that file changes. Without `paths` nothing changes.
+
+- The tree id of such a gate is `paths-` and 40 hex characters (plus `+` and a digest of the edits while a listed
+  file is edited): a digest of the patterns and of the committed files they match, never a git tree id. It is
+  what `gate status`, the ledger records of the gate's runs and its `run_id` carry, so a run of the gate belongs
+  to it and to no other code. The whole tree id of a run that proves no gate is unchanged.
+- `heavyq.toml` is not in the scope unless a pattern names it. The bookkeeping files (see above) are never in it.
+- Patterns that match no committed file give a gate that no code can be proven on (`gate status` says why, and
+  `gate run` refuses): a typo must not make a gate that is proven forever.
+- A nested repository or submodule with changes of its own still makes the tree unknown, whatever `paths` say.
+- The result cache stays keyed by the whole tree (a cache hit is recorded on the scoped id of the code it
+  replays). `--remote` ships the committed `HEAD`: a work tree whose edits are all outside `paths` still runs on a
+  remote, and the run is recorded on the scoped id of the commit it ran.
+- An item whose proof is `gate:<name>` follows the gate: a docs-only commit does not make it `stale`.
+
 ### Run identity
 
 Every ledger record carries a `run_id`, the single definition of "the same run" that the result cache, proof,
@@ -196,11 +231,11 @@ flaky detection and the Tower's loop detection share (`internal/runident`). It i
 
 | Component | Notes |
 |---|---|
-| tree id | `HEAD`'s tree, or `<tree>+<digest of the edits>` when dirty, without bookkeeping files (above) |
+| tree id | `HEAD`'s tree, or `<tree>+<digest of the edits>` when dirty, without bookkeeping files (above); for a gate with `paths`, the scoped id of the files they name ([above](#a-gate-with-paths)) |
 | exact argv | NUL-joined, before redaction and truncation (this is `cmd_hash`) |
 | subdirectory | relative to the repository root; gate commands run from the root |
 | `cache.env` | for each listed variable its value, or "unset" (set-but-empty differs from unset) |
-| base ref | the commit of `--base-ref` / `queue.base_ref`; a ref that does not resolve counts as none |
+| base ref | the commit of `--base-ref` / `queue.base_ref`, else of origin's default branch (`refs/remotes/origin/HEAD`, else `origin/main`) when the repository has one; `none`, and a ref that does not resolve, count as no base ref |
 | `--with` siblings | name and full pinned commit of each, in any order |
 
 Where the run executed (local or a remote) is not part of it, nor is the lane, the priority or the heavyq
@@ -210,8 +245,9 @@ Matching rules for a gate command, in order:
 
 1. The record has a `run_id` and so does the gate command: they match if and only if the ids are equal.
    `gate status` computes the gate's id from the tree it identified, the repository root, the `cache.env`
-   allowlist read from **its own environment**, and `queue.base_ref`: the same inputs `gate run` gives the
-   run. So `FEATURE_X=1 heavyq gate run` proves the gate only for a shell where `FEATURE_X=1`, and
+   allowlist read from **its own environment**, and the base ref (`queue.base_ref`, else origin's default
+   branch): the same inputs `gate run` gives the run. So a `git fetch` that moves `origin/main` makes a gate
+   `missing` again (a command may diff against it); `queue.base_ref = "none"` keeps proofs independent of it. So `FEATURE_X=1 heavyq gate run` proves the gate only for a shell where `FEATURE_X=1`, and
    `heavyq gate status` without it says `missing` (`ran on this tree with a different environment
    (cache.env) or base ref: run it again`).
 2. Otherwise (a record from an older heavyq without `run_id`): it matches by `cmd_hash`, or on the oldest

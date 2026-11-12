@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/LysCongThanh/heavyq/internal/config"
+	"github.com/LysCongThanh/heavyq/internal/gatepaths"
 	"github.com/LysCongThanh/heavyq/internal/pools"
+	"github.com/LysCongThanh/heavyq/internal/toolcheck"
 )
 
 // gateName is the shape of a gate name: short, lower case, safe to use in
@@ -125,6 +127,14 @@ func (rg rawGate) validate() (Gate, error) {
 		seenWith[repo] = true
 	}
 	g.With = rg.With
+	if err := toolcheck.CheckList(rg.Tools); err != nil {
+		return Gate{}, fmt.Errorf("tools: %w", err)
+	}
+	g.Tools = rg.Tools
+	if err := gatepaths.ValidList(rg.Paths); err != nil {
+		return Gate{}, fmt.Errorf("paths: %w", err)
+	}
+	g.Paths = rg.Paths
 	return g, nil
 }
 
@@ -175,6 +185,14 @@ func (ri *rawItems) validate() (Items, error) {
 			return Items{}, fmt.Errorf("iterations %d must be between 1 and %d", *v, MaxIterations)
 		}
 		out.Iterations = *v
+	}
+	if v := ri.Tick; v != nil {
+		switch *v {
+		case TickAuto, TickAlways, TickNever:
+			out.Tick = *v
+		default:
+			return Items{}, fmt.Errorf("tick %q must be %q, %q or %q", *v, TickAuto, TickAlways, TickNever)
+		}
 	}
 	return out, nil
 }

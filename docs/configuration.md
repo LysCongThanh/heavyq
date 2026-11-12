@@ -13,7 +13,7 @@ Every key is optional; keys this heavyq does not know are ignored with a warning
 | `queue.hold_for` | `"1m"` | how long a fresh job's RAM budget stays reserved |
 | `queue.remote_down_max` | `"10m"` | remote-only ticket exits 76 after its remotes are unreachable this long |
 | `queue.probe_timeout` | `"5s"` | timeout of one remote metrics probe |
-| `queue.base_ref` | `""` | default `--base-ref` |
+| `queue.base_ref` | `""` | default `--base-ref`: `remote/branch` (e.g. `"origin/main"`) is recreated on the remote machine a run goes to and its commit is part of the run id; `""` = origin's default branch (`refs/remotes/origin/HEAD`, else `origin/main`) when the repository has one; `"none"` = no base ref. See [remote](remote.md) |
 | `local.heavy_slots` / `light_slots` | `2` / `1` | slots on this machine |
 | `local.legacy_lock_files` | `[]` | use these files as heavy slots (shared with `flock <file>` users) |
 | `*.max_load_ratio` | `0.75` | admit while `load1 < ratio x cores` |
@@ -23,7 +23,7 @@ Every key is optional; keys this heavyq does not know are ignored with a warning
 | `remote.work_dir` | `".heavyq"` | remote directory (relative to the remote home) |
 | `remote.git_url` | `"<ssh>:<work_dir>/git"` | where bare repos are pushed |
 | `remote.cache_hook` | `""` | shell run in the worktree before the command; gets `HEAVYQ_CACHE_DIR`, `HEAVYQ_WORKTREE` |
-| `remote.env_path` | `""` | directories put first on the remote command's PATH, `:`-separated, `~/` = remote home. See [a spare Mac](remote.md#a-spare-mac-as-a-remote) |
+| `remote.env_path` | `""` | directories put first on the remote command's PATH, `:`-separated, `~/` = remote home. See [a spare Mac](remote.md#a-spare-mac-as-a-remote). Placement checks a run's tools on that same PATH and skips a remote that lacks one ([`--tools`](remote.md#placed-where-its-tools-are---tools)) |
 | `run.need_gh_repos` | `[]` | `[run]`: repository directory names whose commands call the GitHub CLI with this machine's login; runs there behave as if `--need-gh` were given (this machine only). See [remote](remote.md#the-github-cli---need-gh) |
 | `pool.name` | required | `[[pool]]`: a named resource handed out with `--needs`; `[a-z][a-z0-9_]{0,31}`. See [pools](pools.md) |
 | `pool.values` / `pool.size` | one required | a range `"4100-4199"` or a list of names or integers / a capacity (values `1..size`) |
@@ -55,6 +55,46 @@ default: monthly files in `$XDG_STATE_HOME/heavyq`), `HEAVYQ_CONFIG`, `HEAVYQ_ME
 cache), `CLAUDE_CONFIG_DIR` (`--scope user` target). Commands run locally get `HEAVYQ_MACHINE`, `HEAVYQ_SLOT`,
 `HEAVYQ_LANE` and `HEAVYQ_ACTIVE=1` (the hook never rewrites while it is set), plus `HEAVYQ_<POOL>` /
 `HEAVYQ_<POOL>_N` for each value leased with `--needs` ([pools](pools.md)).
+
+## Editing the config while tickets wait
+
+There is no daemon: each waiting ticket's own heavyq process decides on every poll whether it may start. It
+re-reads the config file when it changes (one `stat` per poll while it does not), validated exactly as at start,
+so a slot, a higher `max_load_ratio` or a bigger pool is used by tickets already waiting, within two polls: an
+edit is used once two polls in a row read it the same, because an editor that writes the file in place can be
+read half-way, and half a config is a valid config nobody wrote.
+`heavyq status`, `why`, `top` and the dashboard read the same file, so what they say about a waiting ticket is
+the decision it makes (`top` and the dashboard follow edits while they stay open: their probe timeout and the
+machines `top --control` may pause too). Turn order does not change: a reload only changes what the tickets can
+get, never who goes first.
+
+- **What a waiting ticket keeps.** Its place and priority, its target and candidate machines (`--remote`, auto
+  placement: a remote added later is not one of them, with or without `--with` / `--ref`, whose tickets only
+  re-check whether this machine still holds the code they asked for), its `--needs`, and the `[cache]` settings
+  its cache key and run identity were made with. Admission settings (`[queue]`, `[local]`, the `[[remote]]`
+  entries of its candidates, `[[pool]]`) come from the edited file. A ticket moved by `heavyq retarget` keeps the
+  machines it moved to in the same way (`auto` then means the remotes of the config at the move; see
+  [remote.md](remote.md#moving-a-waiting-ticket-heavyq-retarget)). What placement by tools found (`--tools`) is kept
+  too, until an edit changes the `env_path` or transport of one of its remotes: the ticket then asks those remotes
+  again, and gives up with exit 2 when none of its machines has the tools any more.
+- **A candidate remote removed from the file** is no longer used: status and `why` say `not in this config` for
+  it. A ticket that can only run remotely counts it as unreachable from its next poll, so when none of its
+  remotes is left (or reachable) it exits 76 after `remote_down_max`, with `<name> (not in the config)
+  unreachable` on stderr and in the digest. Putting the remote back before then lets it run.
+- **An edit that does not load** (a syntax error, an unsafe or out-of-range value, or the file being gone, even
+  the default one: a ticket never drops to the built-in defaults because an editor replaced the file)
+  changes nothing: the ticket keeps its last good config and says so once on stderr (not in agent mode):
+  `config edit not applied while waiting: ...; keeping the last good config`. Fix the file and the next poll
+  picks it up. A ticket with `--needs` also reads the repository's `heavyq.toml` for its pools: while that file
+  does not load, the edit is refused the same way (said once) and retried on every poll, so fixing `heavyq.toml`
+  alone is enough. Status refuses a file that does not parse or validate outright, so it never explains a ticket
+  with a config the ticket refused.
+- **Needs that no longer fit.** If the edit removes or shrinks a pool a waiting ticket needs, the ticket gives up
+  with exit 2, as it would have at submit.
+- **Another config.** A ticket started with another `--config` / `$HEAVYQ_CONFIG` decides with that file. Each
+  ticket publishes which config it decides with; where the config status reads has room for it, status says
+  `decides under another config than this one` instead of promising a start that the ticket's own config may
+  refuse.
 
 ## Editor support: JSON Schemas
 

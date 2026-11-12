@@ -121,6 +121,8 @@ func (r *run) runRemote(c *claim) int {
 		return ExitRemoteSetup
 	case remote.ExitConnectionLost:
 		r.note("connection to %s lost; the remote side stops the command", c.machine)
+	case 127:
+		r.remoteNotFound(c.machine)
 	}
 	return rc
 }

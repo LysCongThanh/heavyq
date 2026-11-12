@@ -27,14 +27,44 @@ heavyq 3 --remote local -- npm test           # never leave this machine
 heavyq 3 --remote fast,local,buildbox -- npm test   # the first of these with room, in this order
 heavyq item done login-api --run --remote auto   # a proof placed like any other run; or set [proof] remote once
 heavyq 3 --needs-ram -- npm run e2e           # place by free RAM only
-heavyq 3 --remote buildbox --base-ref origin/main -- npm run lint:changed   # recreate origin/main there
+heavyq 3 --remote buildbox -- npm run lint:changed                          # origin's default branch (origin/main) is there too
+heavyq 3 --remote buildbox --base-ref origin/develop -- npm run lint:changed   # another base ref instead
+heavyq 3 --remote buildbox --base-ref none -- npm test                      # no base ref at all
 heavyq 3 --remote buildbox --with ../shared-lib@v2.1.0 -- npm test          # sibling repo pinned to a commit
+heavyq 3 --tools envsubst,psql -- bash scripts/e2e.sh   # only on a machine where both resolve (see below)
 ```
 
 What a remote run sees, and what it doesn't:
 
 - **Only committed code.** The exact SHA of `--ref` is pushed with `git push` (it doesn't need to be on
   GitHub). Uncommitted edits and ignored files (`.env.test`, `dist/`) stay behind.
+- **Edits left behind are named.** A run admitted to a remote while the work tree holds uncommitted changes to
+  tracked files, or untracked files that git does not ignore, says how many files it leaves behind, once. A run
+  that passes on the shipped files says nothing about a test file that exists only as an edit, so the line is the
+  reminder. A person gets a line of its own
+  (`heavyq: warning: 3 uncommitted files are not shipped: buildbox runs the committed tree only (commit them, or use --remote local)`);
+  in [agent mode](agent-mode.md#what-a-run-prints) it is the end of the running line
+  (`..., tree 3f2a9c1d7b0e, 3 uncommitted files not shipped)`), so the three-line budget holds. Nothing is
+  said for a local run, for `--ref` other than `HEAD` (you chose what to ship), for a clean tree or one with
+  only ignored files. Files are counted one by one (an untracked directory counts its files; a rename counts
+  once), and nested repositories and `.claude/worktrees` are not counted. Only the run path counts them: hooks,
+  `why` and `gate status` do not.
+- **No git hook runs while shipping.** `git push` runs with `--no-verify`, so the repository's own `pre-push`
+  never runs, whatever it prints or checks. The bare repo on the remote gets `core.hooksPath=/dev/null` in its
+  own config each time a commit is shipped, so hooks of the remote machine (a global `core.hooksPath`, a
+  `init.templateDir` that carries hooks) do not run in it either: not on the receiving side of the push, not in
+  the `git worktree add` of the job. A hook that declines or prints can therefore neither fail a ship (exit
+  77) nor add lines to a run's output.
+- **The base ref travels too.** A command that diffs against `origin/main` (`git diff origin/main...`, a lint of
+  the changed files) needs that ref, and a remote worktree has no remote called origin. So unless you say
+  otherwise, heavyq recreates `refs/remotes/<base ref>` there, pointing at the same commit as here: the base ref
+  is, in order, `--base-ref`, `queue.base_ref`, or origin's default branch (`refs/remotes/origin/HEAD`, else
+  `origin/main`) when this repository has one. `--base-ref none` (or `queue.base_ref = "none"`) ships none. The
+  commit is part of the [run id](gates.md#run-identity), so a cached result or a proof never outlives the base it
+  saw, and a run here and a run there have the same id. A ref this repository does not have is skipped with a
+  note, not an error. If a command still fails on a remote saying `origin/<branch>` is missing, the agent
+  digest ends with `next: the remote has no origin/<branch>; re-run with --base-ref origin/<branch>` (for a gate
+  command: set `queue.base_ref`), when this repository has that ref.
 - **Environment variables don't travel,** except the `cache.env` allowlist. `FOO=1 heavyq ... -- npm test` sets
   `FOO` only locally. Put them inside the command: `heavyq 3 -- env FOO=1 npm test`. The `cache.env` variables
   are part of the run's identity (its run id and cache key), so the remote command gets exactly the values they
@@ -42,10 +72,11 @@ What a remote run sees, and what it doesn't:
 - **The same subdirectory.** If you run from `repo/packages/web` (or pass `--repo repo/packages/web`), the command
   runs in `packages/web` of the remote worktree. A directory that is not in the commit (an ignored `build/`)
   cannot be used remotely: a named remote refuses with exit 2, and default placement keeps the run here.
-- **The base it got.** With `--base-ref`, the ledger records the base commit the job was given (none when it
-  could not be pushed), not the local ref as it is when the run ends. Jobs of one repository share their bare
-  repository on a remote: a job whose base differs from the one a running job of the same repository uses does
-  not start (exit 77, "retry when it ends"), so no job ever sees its base move.
+- **The base it got.** The ledger records the base commit the job was given (none when it could not be pushed),
+  not the local ref as it is when the run ends. Each job checks its commit out in a repository of its own, which
+  borrows the objects of the bare repository the jobs of that repository share, so its base ref is its own: jobs
+  of one repository with different bases (a fetch landed between them) run side by side, and none sees its base
+  move.
 - **Clean teardown.** The remote side holds a lifeline on stdin. If heavyq dies, even by SIGKILL, or the
   connection drops, the remote stops the command's process group and removes the worktree. Exit 255 means
   the connection was lost: the run proves nothing either way (its ledger line is `interrupted`). A remote
@@ -73,6 +104,52 @@ remote = "mac,local,linuxi"   # the fast spare first, this machine while it has 
   is refused, and the run exits 76 after `remote_down_max` if every remote in it is down.
 - The anti-starvation bypass (`force_after`) applies only to a ticket with one candidate machine, so a list
   never pushes a run onto a machine over its load limit: it waits for whichever has room.
+
+## Moving a waiting ticket: `heavyq retarget`
+
+A queued ticket can change machines without leaving the queue: when the box it waits for is going away, when
+another one has free slots, or when only another one has the tools the command needs.
+
+```bash
+heavyq retarget 48213 --remote spare         # by the pid shown in status, or by the ticket id
+heavyq retarget 48213 --remote spare,local   # an ordered list, as for a run
+heavyq retarget 48213 --remote local         # back to this machine
+```
+
+`WHERE` is what `--remote` takes on a run: `local`, `auto`, a `[[remote]]`, or a list. The ticket keeps its priority
+and its place among equals, and from its next poll waits for the new machines as if it had been queued with
+`--remote WHERE`:
+
+- a remote runs the commit the ticket recorded when it was queued (with default placement, the commit checked out
+  then), the same one it would have shipped to its first machine;
+- this machine runs the work tree in place, as for any target that names `local`;
+- the rules of the new target apply from then on: a ticket moved to remotes only exits 76 if they all stay
+  unreachable for `remote_down_max`, and the anti-starvation bypass needs one candidate machine;
+- the clocks of the old machines do not follow it: the new machines are probed once before the ticket can give up
+  on them, and both `remote_down_max` and the head-of-line wait of the anti-starvation bypass count from the move. A
+  ticket moved off an unreachable remote just before `remote_down_max` runs out is not dropped for it;
+- a waiting ticket follows edits of the config file ([configuration.md](configuration.md#editing-the-config-while-tickets-wait)),
+  and a move is checked with the config it follows: `heavyq retarget` (and the dashboard) files the request once the
+  ticket decides with the file it read, within two polls, so a `[[remote]]` just added is a valid target. `auto`
+  means the remotes of the config at the move, and the ticket keeps the machines it moved to across later edits, as
+  it keeps those it was queued with: a remote added after the move is not one of them, and it never goes back to
+  its old machines. A machine it moved to that an edit removes is `not in this config`, as for any candidate.
+
+The ticket's own heavyq process re-plans its placement and answers, and `heavyq retarget` prints the answer: exit 0
+once the ticket moved (or, when it has not read the request within two polls, it moves when it does), 2 when the
+move is refused. A refused move changes nothing:
+
+| Refused with exit 2 | Why |
+|---|---|
+| a name that is not `local`, `auto` or a configured `[[remote]]`, or a bad list | the checks of `--remote` |
+| a running or finished ticket | only a waiting ticket moves |
+| a ticket queued to run on this machine only, moved to anything but `local`: `--remote local`, or default placement that stayed here (uncommitted changes, a path outside the repository, no git repository), `--need-gh` | it recorded no commit a remote could run. Cancel it (`heavyq cancel`) and queue it again with `--remote WHERE` inside a git repository |
+| a ticket with `--needs`, moved to anything but `local` | pool values belong to this machine |
+| a target whose machines are all paused | a paused machine admits nothing new: `heavyq resume` it first. In a list or `auto`, paused machines are skipped until they resume, as for every ticket |
+| a target whose machines all lack a tool the run needs (its argv[0] or `--tools`, see [placement by tools](#placed-where-its-tools-are---tools)) | the ticket's own process asks the new remotes and refuses it, naming the tools and each remote's `env_path`. In a list or `auto`, a remote that lacks one is skipped and `why` says so |
+| `local` for a ticket this machine cannot run: a `--ref` that is not checked out here, a `--with` sibling off its pin | the ticket's own process refuses it and says why |
+
+The dashboard's control API files the same request: `POST tickets/{id}/target` (see [dashboard.md](dashboard.md)).
 
 ## Sibling repositories: `--with`
 
@@ -121,6 +198,53 @@ need_gh_repos = ["app", "billing-api"]   # repository directory names
 
 A run in one of them behaves as if `--need-gh` were given and prints one stderr line saying why. A `[[gate]]` can
 say `need_gh = true` (see [gates](gates.md)).
+
+## Placed where its tools are: `--tools`
+
+A free slot is not enough: a remote whose PATH lacks `npx`, `envsubst` or `initdb` turns a run red for a reason that
+has nothing to do with the code. Before a ticket is queued, heavyq asks each candidate remote whether the commands
+the run needs resolve on the PATH a job gets there (the job script's own PATH code: the login shell's PATH on macOS,
+then `env_path` first), and leaves out a remote that lacks one.
+
+```bash
+heavyq 3 --remote auto -- npx vitest run                  # npx is checked on every candidate remote
+heavyq 3 --tools envsubst,initdb -- bash scripts/e2e.sh   # argv[0] is bash: name what the script calls
+```
+
+- **What is checked.** The command's argv[0], seen through `env` (`-i`, `NAME=VALUE`), `nice`/`nohup`/`time`/`exec`
+  without options, a shell's `-c` script (its first command after leading assignments, read only up to the first
+  quote, `$`, separator or redirect) and the wrapper `heavyq gate run` adds: `sh -c 'cd web && pnpm test'` checks
+  `sh` and `cd`, not `pnpm`. A path (`./gradlew`, `/opt/x/bin/x`) is not checked. Name everything else in `--tools
+  a,b` (repeatable) or in a gate's `tools = [...]` ([gates](gates.md)). Tool names are plain command names
+  (`[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}`, at most 32): a path, a space or shell syntax is exit 2.
+- **Skipped, and said so.** A remote that lacks a tool is not a candidate of the ticket. `heavyq why <lane>` and
+  `heavyq status` say `box: lacks envsubst (see its env_path)`, `status --json` has it in the ticket's `reasons`, and a
+  person also gets one stderr line when the run is queued. `why`, `status` and the hook never probe: the reason is
+  stored on the ticket.
+- **Refused before shipping.** When no machine is left (`--remote box`, a list, or `auto` while this machine is not
+  eligible), the run exits 2 before anything is pushed, naming each remote, the tools it lacks and its `env_path`.
+  An agent gets that as the usual digest (`heavyq: NOT RUN ...`, the remotes and tools in the first lines, `next:`).
+- **Cached.** Answers are kept per remote in `remote-tools/<remote>.json` in the state directory (beside the ledger):
+  "found" for an hour, "missing" for two minutes; a changed `env_path` or transport starts over. Before refusing a run
+  on a cached "missing", heavyq asks that remote again. A probe also asks about `go`, `node`, `npx`, `pnpm`,
+  `python3`, `cargo` and `docker`, so most later runs need no probe. Only remotes the metrics probe reached are asked;
+  a remote that cannot be asked keeps its place (unknown is not missing). A tool counts as found when it is a shell
+  builtin or an executable file on that PATH, not when a file of that name is there without the execute bit.
+- **Not known in advance.** A tool the `cache_hook` installs, or one in a relative `env_path` directory (resolved in
+  the job's worktree, which a probe does not have: a tool missing there counts as unknown).
+- **While it waits.** A ticket keeps what placement by tools found, except where that changes. A move (`heavyq
+  retarget`) is placed by tools as a run is: a remote of the new target that lacks a tool is skipped (`why` says so),
+  and a move that leaves no machine is refused by the ticket, naming the tools and `env_path`; it keeps its machines.
+  An edit of the config that changes the `env_path` or transport of one of its remotes makes it ask again: a remote
+  that now has the tool is a candidate again, one that lost it is skipped, and a ticket no machine is left for exits
+  2, as it would have been refused when queued.
+- **`heavyq doctor`** asks every remote now and lists which of those common tools, and of the tools the gates of the
+  current repository's `heavyq.toml` declare, resolve there (`box: go, node | missing: pnpm`). Its answers refresh
+  the cache.
+- **Exit 127 on a remote** (the shell's "command not found") ends with one line naming the remote and its `env_path`
+  (for an agent, the digest's `next:` line), and drops what was cached about that remote, so the next run asks again.
+
+This machine is not checked: a local run uses your own PATH, where a missing command is the usual exit 127.
 
 Remote requirements: `bash`, `git`, `base64`, `awk`, and either Linux with `flock` and `setsid` (util-linux) or
 macOS (below). Nothing is installed. Everything lives under `work_dir` (default `~/.heavyq`).

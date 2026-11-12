@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -130,7 +129,7 @@ func placeGate(cfg *config.Config, t *gateTarget, remoteFlag string, stderr io.W
 		fmt.Fprintf(stderr, "heavyq: gate %s needs this machine's GitHub login (need_gh): running locally, not on %s (%s)\n", g.Name, pl.Remote, pl.From)
 		pl = proofPlace{config.LocalName, pl.From}
 	}
-	pl, why := fitProofToTree(t.repo.Root, pl, stderr)
+	pl, why := fitProofToTree(t.repo.Root, g.Paths, pl, stderr)
 	if why != "" {
 		fmt.Fprintln(stderr, "heavyq:", why)
 		if outputMode(stderr).Terse() {
@@ -238,32 +237,4 @@ func absConfigPath(cfg *config.Config) string {
 		return abs
 	}
 	return cfg.Path
-}
-
-// gateRunArgs is the argument list of `heavyq <prio> ...` for one gate
-// command. The command is the exact argv proof.Argv names, so what runs is
-// what the ledger is later matched against. fresh leaves out --cache, for the
-// re-run that confirms a flaky command or re-runs one that failed under load.
-func gateRunArgs(g repoconfig.Gate, cmd, lane string, fresh bool) []string {
-	args := []string{strconv.Itoa(g.Prio), "--gate", g.Name, "--remote", g.Remote, "--strict"}
-	if !fresh {
-		args = append(args, "--cache")
-	}
-	if lane != "" {
-		args = append(args, "--lane", lane)
-	}
-	if g.Light {
-		args = append(args, "--light")
-	}
-	if len(g.Needs) > 0 {
-		args = append(args, "--needs", strings.Join(g.Needs, ","))
-	}
-	for _, w := range g.With {
-		args = append(args, "--with", w)
-	}
-	if g.NeedGH {
-		args = append(args, "--need-gh")
-	}
-	args = append(args, "--")
-	return append(args, proof.Argv(cmd)...)
 }

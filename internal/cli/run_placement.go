@@ -27,7 +27,12 @@ type placement struct {
 	siblings    []gitutil.Sibling
 	refIsHead   bool
 	localWhy    string // non-empty: local is not an eligible machine
-	candidates  []string
+	// remotes are the [[remote]] names of the config at submit, the remotes of
+	// the auto target: a ticket keeps them while it waits, so a remote added by
+	// a config edit is not one of its candidates (run_config_reload.go).
+	remotes    []string
+	candidates []string
+	lacking    map[string][]string // remotes left out: a tool the run needs is not there (placeByTools)
 }
 
 // preparePlacement resolves the target machine set for o.
@@ -46,6 +51,7 @@ func preparePlacement(cfg *config.Config, o *runOptions, stderr io.Writer) (*pla
 	if err != nil {
 		return nil, err
 	}
+	o.BaseRef = effectiveBaseRef(mainRepo, o.BaseRef)
 	if err := o.pinToThisMachineForGH(cfg, mainRepo, stderr); err != nil {
 		return nil, err
 	}
@@ -81,7 +87,8 @@ func preparePlacement(cfg *config.Config, o *runOptions, stderr io.Writer) (*pla
 		}
 		return nil, fmt.Errorf("cannot run locally: %s (commit/checkout, or run remotely with --remote)", p.localWhy)
 	}
-	p.candidates = p.machines(cfg)
+	p.remotes = remoteNames(cfg)
+	p.candidates = p.machines()
 	if p.target != config.LocalName && config.TargetMayRunLocally(p.target) && p.localWhy != "" {
 		fmt.Fprintf(stderr, "heavyq: %s => remote machines only\n", p.localWhy)
 	}
@@ -138,32 +145,40 @@ func (p *placement) refreshLocal() {
 
 // machines lists the candidate machines of the target, in the order the
 // scheduler tries them: for a list, the list's own order (the first that fits
-// wins, see evaluate). Local is left out while it is not eligible (localWhy).
-func (p *placement) machines(cfg *config.Config) []string {
-	if ms := config.MachineList(p.target); ms != nil {
-		out := make([]string, 0, len(ms))
+// wins, see evaluate). Local is left out while it is not eligible (localWhy),
+// and so is a remote that lacks a tool the run needs (lacking). It reads no
+// config: what a waiting ticket recomputes is local's eligibility, never the
+// remotes it was submitted with.
+func (p *placement) machines() []string {
+	out := []string{}
+	switch ms := config.MachineList(p.target); {
+	case ms != nil:
 		for _, m := range ms {
 			if m != config.LocalName || p.localWhy == "" {
 				out = append(out, m)
 			}
 		}
-		return out
-	}
-	switch p.target {
-	case "local":
-		return []string{config.LocalName}
-	case "auto":
-		var out []string
+	case p.target == "local":
+		out = append(out, config.LocalName)
+	case p.target == "auto":
 		if p.localWhy == "" {
 			out = append(out, config.LocalName)
 		}
-		for _, r := range cfg.Remotes {
-			out = append(out, r.Name)
-		}
-		return out
+		out = append(out, p.remotes...)
 	default:
-		return []string{p.target}
+		out = append(out, p.target)
 	}
+	return p.withoutLacking(out)
+}
+
+// remoteNames lists the [[remote]] names of cfg: the remotes of the auto
+// target, taken when a ticket is submitted or moved (retarget), never on a poll.
+func remoteNames(cfg *config.Config) []string {
+	out := make([]string, 0, len(cfg.Remotes))
+	for _, r := range cfg.Remotes {
+		out = append(out, r.Name)
+	}
+	return out
 }
 
 // autoEligible reports the repo root when a default ticket may be placed

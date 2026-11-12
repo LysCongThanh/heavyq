@@ -33,6 +33,15 @@ type Ticket struct {
 	Pools map[string][]string `json:"pools,omitempty"`
 	// With are the pinned --with sibling repositories, "name@sha12".
 	With []string `json:"with,omitempty"`
+	// Repo and Commit are what a remote run of the ticket ships: the repository
+	// directory name and the commit resolved at enqueue. They are set only when
+	// its placement could leave this machine, so a ticket queued to run here
+	// only can never be moved to a remote (heavyq retarget): it has no commit.
+	Repo   string `json:"repo,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	// Lacks are the remotes left out of Candidates because a tool the run needs is not on the PATH a job
+	// gets there: remote -> those tools. Status and why read them; nothing probes for them.
+	Lacks map[string][]string `json:"lacks,omitempty"`
 
 	Machine   string    `json:"machine,omitempty"`
 	Slot      string    `json:"slot,omitempty"`
@@ -42,6 +51,10 @@ type Ticket struct {
 	HeadSince time.Time `json:"head_since,omitzero"`
 	// Forced: admitted by the anti-starvation bypass of the resource gate.
 	Forced bool `json:"forced,omitempty"`
+	// ConfigSum identifies the config its owner decides with (config.Origin.Sum),
+	// written by the owner when it reads one; "" from an older heavyq. Status
+	// compares it with its own before it promises the ticket a start.
+	ConfigSum string `json:"config_sum,omitempty"`
 
 	Name    string `json:"-"` // file name without ".run"
 	Running bool   `json:"-"`
