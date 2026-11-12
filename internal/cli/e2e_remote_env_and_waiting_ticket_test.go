@@ -59,13 +59,15 @@ func TestE2ERemoteRunGetsTheCacheEnvValuesItIsRecordedWith(t *testing.T) {
 
 // A waiting ticket whose machines change while it waits (a --with sibling
 // edited, so local is no longer the code asked for) must say so in its ticket
-// file: the other waiters schedule against the file, and status shows it.
+// file: the other waiters schedule against the file, and status shows it. A
+// local-only waiter behind it must then get the local slot as soon as it is
+// free, instead of waiting for a ticket that can no longer take that slot.
 func TestE2EWaitingTicketPublishesItsCurrentMachines(t *testing.T) {
 	h, app, lib := withRig(t, "")
 	h.setConfig(remoteConfig(h, ""))
 	h.cwd = app
 	hold := occupyLocal(h)
-	remoteHold := h.start("3", "--remote", "box", "--", "sh", "-c", h.gateFile("go"))
+	remoteHold := h.start("3", "--remote", "box", "--", "sh", "-c", h.gateFile("box-go"))
 	h.running(2)
 	p := h.start("3", "--with", "lib", "--", "true")
 	h.waiting(1)
@@ -79,7 +81,13 @@ func TestE2EWaitingTicketPublishesItsCurrentMachines(t *testing.T) {
 		w := h.snapshot().Waiting
 		return len(w) == 1 && !slices.Contains(w[0].Candidates, "local")
 	})
-	h.touch("go")
+	behind := h.start("3", "--remote", "local", "--", "true") // same prio, later: the --with ticket is ahead of it
+	h.waiting(2)
+	h.touch("go") // local is idle now; box stays busy
+	if rc := behind.wait(t, 20*time.Second); rc != 0 {
+		t.Fatalf("a local-only waiter must take the idle local slot the ticket ahead can no longer use: rc=%d\n%s", rc, behind.out)
+	}
+	h.touch("box-go")
 	for _, q := range []*proc{hold, remoteHold, p} {
 		q.wait(t, 30*time.Second)
 	}
