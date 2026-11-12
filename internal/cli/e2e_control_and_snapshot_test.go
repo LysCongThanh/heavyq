@@ -198,9 +198,11 @@ func TestCancelAfterReprio(t *testing.T) {
 
 // H3 regression: the bypass countdown starts when a ticket becomes head.
 // Calm limits: the head waits for the slot only, never for RAM (the bypass
-// does not skip RAM, so a RAM wait shows no countdown on a busy machine).
+// does not skip RAM, so a RAM wait shows no countdown on a busy machine). The
+// resource gate is on here, so the RAM reserve (2048 MB by default) counts too:
+// 1 MB, or a machine with less than 2 GB available fails the test.
 func TestBypassCountsFromHeadOfLine(t *testing.T) {
-	h := newRig(t, "[queue]\npoll = \"50ms\"\nforce_after = \"1h\"\n[local]\nheavy_slots = 1\nlight_slots = 0\n"+calmLimits)
+	h := newRig(t, "[queue]\npoll = \"50ms\"\nforce_after = \"1h\"\n[local]\nheavy_slots = 1\nlight_slots = 0\nreserve_mb = 1\n"+calmLimits)
 	hold := h.start("5", "--lane", "holder", "--", "sh", "-c", h.gateFile("go"))
 	h.running(1)
 	h.start("5", "--lane", "head", "--", "true")
