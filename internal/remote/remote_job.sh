@@ -12,12 +12,11 @@
 # Portable: runs on Linux (flock, setsid) and on stock macOS (bash 3.2, Perl instead of flock/setsid).
 # Exit: the command's code (97/98 from the command become 96);
 #       97 = slot busy, 98 = setup failed (nothing was run).
+# Tool probe: with --tools as the first argument the args are command names. The script sets PATH exactly as a
+# job does, prints one "heavyq-tool <name> yes|no" line per name (no slot, no worktree, nothing is run) and exits
+# 0. That is how heavyq asks, before it places a run, whether the run's tools resolve on this machine.
 set -uo pipefail
-W="$1"; REPO="$2"; SHA="$3"; LABEL="$4"; SLOT="$5"
-case "$W" in /*) ;; *) W="$HOME/$W" ;; esac
-safe() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
 fail() { echo "heavyq-job: $*" >&2; exit 98; }
-safe "$REPO" && [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] && safe "$LABEL" && safe "$SLOT" || fail "bad arguments"
 
 # PATH. macOS: a non-interactive ssh command gets a bare PATH, so ask the user's login shell for theirs
 # (a hung profile is cut off after 10 s). Both: HEAVYQ_ENV_PATH (the remote's env_path) goes first; "~/" is $HOME.
@@ -36,6 +35,26 @@ if [[ -n "${HEAVYQ_ENV_PATH:-}" ]]; then
   PATH="$_pre$PATH"
 fi
 export PATH
+
+if [[ "${1:-}" == --tools ]]; then
+  shift
+  for _t in "$@"; do
+    if [[ ! "$_t" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then echo "heavyq-tool $_t bad"; continue; fi
+    # bash also reports a file on PATH that is not executable, which running it would refuse: that is "no".
+    _p="$(command -v "$_t" 2> /dev/null)" || _p=""
+    case "$_p" in
+      "") echo "heavyq-tool $_t no" ;;
+      */*) if [[ -f "$_p" && -x "$_p" ]]; then echo "heavyq-tool $_t yes"; else echo "heavyq-tool $_t no"; fi ;;
+      *) echo "heavyq-tool $_t yes" ;; # a shell builtin or keyword
+    esac
+  done
+  exit 0
+fi
+
+W="$1"; REPO="$2"; SHA="$3"; LABEL="$4"; SLOT="$5"
+case "$W" in /*) ;; *) W="$HOME/$W" ;; esac
+safe() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
+safe "$REPO" && [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] && safe "$LABEL" && safe "$SLOT" || fail "bad arguments"
 
 mkdir -p "$W/git" "$W/wt" "$W/slots" "$W/cache" || fail "cannot create $W"
 exec 9> "$W/slots/$SLOT.lock" || fail "cannot open slot lock"

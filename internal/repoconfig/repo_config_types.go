@@ -8,7 +8,10 @@
 // weaken a gate.
 package repoconfig
 
-import "github.com/LysCongThanh/heavyq/internal/pools"
+import (
+	"github.com/LysCongThanh/heavyq/internal/pools"
+	"github.com/LysCongThanh/heavyq/internal/toolneed"
+)
 
 // FileName is the repo config file at the git root.
 const FileName = "heavyq.toml"
@@ -54,6 +57,9 @@ type Gate struct {
 	// Needs are pool values every command of the gate holds while it runs
 	// ("pg", "port:2"). A gate with needs runs on this machine.
 	Needs []string
+	// NeedsTools are commands every command of the gate needs on the machine it runs on ("envsubst", "initdb").
+	// A remote whose job PATH lacks one is not used; they are passed to the run as --needs-tool.
+	NeedsTools []string
 	// With are sibling repositories every command needs next to this one,
 	// "name@ref" or "name" (HEAD); they are passed to the run as --with.
 	With []string
@@ -121,6 +127,15 @@ func (r *Repo) Gate(name string) (Gate, bool) {
 	return Gate{}, false
 }
 
+// NeededTools are the needs_tools of all gates, each once, in file order.
+func (r *Repo) NeededTools() []string {
+	var out []string
+	for _, g := range r.Gates {
+		out = toolneed.Merge(out, g.NeedsTools...)
+	}
+	return out
+}
+
 // Where names the source of r's gates in messages: the file, or the
 // detection at the repository root.
 func (r *Repo) Where() string {
@@ -157,8 +172,10 @@ type rawGate struct {
 	Light  bool     `toml:"light"`
 	Remote string   `toml:"remote"`
 	Needs  []string `toml:"needs"`
-	With   []string `toml:"with"`
-	NeedGH bool     `toml:"need_gh"`
+	// NeedsTools is separate from Needs, which names pools of this machine (docs/pools.md).
+	NeedsTools []string `toml:"needs_tools"`
+	With       []string `toml:"with"`
+	NeedGH     bool     `toml:"need_gh"`
 }
 
 type rawAnchor struct {

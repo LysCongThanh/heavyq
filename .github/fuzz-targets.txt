@@ -9,3 +9,4 @@ repoconfig FuzzParse
 config FuzzParse
 history FuzzReadLast FuzzDecodeRecord
 tui/input FuzzParserNeverPanicsAndAlwaysDrains
+toolneed FuzzParseList FuzzFromScript FuzzFromArgv

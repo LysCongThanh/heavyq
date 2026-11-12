@@ -43,6 +43,8 @@ type run struct {
 	out runOutput
 	// poolSet is the pools the run's needs refer to (nil without --needs).
 	poolSet *pools.Set
+	// toolGap: no machine the run may use has its tools (exit 2; see run_needed_tools.go).
+	toolGap bool
 	// scan watches the command's output for a shell not-found line; suspect is
 	// that line when the command nevertheless exited 0 (see run_suspect_judge.go).
 	scan    *suspectScan
@@ -94,6 +96,11 @@ func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {
 	r.me = &queue.Ticket{
 		Pid: os.Getpid(), Start: start, Lane: o.Lane, Prio: o.Prio, Light: o.Light,
 		Target: pl.target, Candidates: pl.candidates, Since: r.t0, Cmd: queue.TruncateCmd(o.Argv), With: siblingLabels(pl.siblings),
+	}
+	r.me.Tools = r.neededTools()
+	if rc := r.checkTools(); rc != 0 { // before queueing: waiting for a remote that can never run it helps nobody
+		r.digestNotRun(rc)
+		return rc
 	}
 	if err := r.preparePools(); err != nil {
 		return usageFail(stderr, mode, err)

@@ -23,6 +23,10 @@ type probeCache struct {
 	mu      sync.Mutex
 	timeout time.Duration
 	entries map[string]probeEntry
+	// tools are the answers about commands on each remote, toolFail when asking last failed
+	// (tool_probe_cache.go).
+	tools    map[string]map[string]remote.ToolAnswer
+	toolFail map[string]time.Time
 }
 
 type probeEntry struct {
@@ -32,7 +36,8 @@ type probeEntry struct {
 }
 
 func newProbeCache(timeout time.Duration) *probeCache {
-	return &probeCache{timeout: timeout, entries: map[string]probeEntry{}}
+	return &probeCache{timeout: timeout, entries: map[string]probeEntry{},
+		tools: map[string]map[string]remote.ToolAnswer{}, toolFail: map[string]time.Time{}}
 }
 
 // refresh probes the given remotes whose cache entry expired, in parallel.

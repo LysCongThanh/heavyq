@@ -83,7 +83,7 @@ func bypassCanHelp(t *queue.Ticket, reasons map[string]string) bool {
 		return false
 	}
 	for _, r := range reasons {
-		if schedule.IsRAMReason(r) {
+		if schedule.IsRAMReason(r) || isToolReason(r) {
 			return false
 		}
 	}

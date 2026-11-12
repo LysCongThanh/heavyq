@@ -10,6 +10,7 @@ import (
 
 	"github.com/LysCongThanh/heavyq/internal/config"
 	"github.com/LysCongThanh/heavyq/internal/pools"
+	"github.com/LysCongThanh/heavyq/internal/toolneed"
 )
 
 // gateName is the shape of a gate name: short, lower case, safe to use in
@@ -106,6 +107,13 @@ func (rg rawGate) validate() (Gate, error) {
 			return Gate{}, fmt.Errorf("needs pool values of this machine, so remote %q is not possible (use %q)", g.Remote, config.LocalName)
 		}
 		g.Needs = rg.Needs
+	}
+	if len(rg.NeedsTools) > 0 {
+		tools, err := toolneed.CheckList(rg.NeedsTools)
+		if err != nil {
+			return Gate{}, fmt.Errorf("needs_tools: %w", err)
+		}
+		g.NeedsTools = tools
 	}
 	if rg.NeedGH {
 		if g.RemoteSet && !config.TargetMayRunLocally(g.Remote) {

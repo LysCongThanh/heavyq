@@ -29,6 +29,7 @@ heavyq item done login-api --run --remote auto   # a proof placed like any other
 heavyq 3 --needs-ram -- npm run e2e           # place by free RAM only
 heavyq 3 --remote buildbox --base-ref origin/main -- npm run lint:changed   # recreate origin/main there
 heavyq 3 --remote buildbox --with ../shared-lib@v2.1.0 -- npm test          # sibling repo pinned to a commit
+heavyq 3 --remote auto --needs-tool envsubst -- bash ci/api.sh               # only remotes where envsubst resolves
 ```
 
 What a remote run sees, and what it doesn't:
@@ -65,6 +66,55 @@ remote = "mac,local,linuxi"   # the fast spare first, this machine while it has 
   is refused, and the run exits 76 after `remote_down_max` if every remote in it is down.
 - The anti-starvation bypass (`force_after`) applies only to a ticket with one candidate machine, so a list
   never pushes a run onto a machine over its load limit: it waits for whichever has room.
+
+## Placement by tools: `--needs-tool`
+
+A free slot is not enough: a remote that has no `node` (or no `envsubst`, or no GNU `sed`) turns a run red for an
+environment reason, not a code reason. Before a run is placed, heavyq asks each remote candidate whether the run's
+tools resolve there, **on the PATH a job gets**: the ssh PATH, the login shell's PATH on a Mac, and `env_path` first
+(the question goes to the same script that runs the job, so the two cannot disagree). A remote that lacks one is
+passed over, with the reason in `why` and `status`.
+
+The tools of a run are:
+
+- **its command word**, always: `npx tsc` needs `npx`. heavyq reads it through the obvious wrappers: `env [NAME=value ...]
+  cmd`, `sh -c 'cmd ...'`, `bash -c 'cmd ...'` (with `-e`, `-o pipefail`, `-lc`), a leading `NAME=value` and a leading
+  `cd dir &&`. A gate command (`run = ["cd web && npm test"]`) is read the same way. Anything else (a path such as
+  `./gradlew`, quoting, a subshell, `bash ci.sh`) is not guessed at: nothing is added.
+- **what you declare**: `--needs-tool envsubst,initdb` (repeatable), or `needs_tools = ["envsubst", "initdb"]` on a
+  `[[gate]]` ([gates](gates.md)). This is the way to name the tools a script file uses: `bash ci/api.sh` shows
+  heavyq only `bash`. A name is a plain command name (letters, digits and `. _ + -`, at most 64 characters, no path, no
+  shell syntax); anything else is refused (exit 2), as are more than 16 tools. These are not the pools of `--needs`
+  ([pools](pools.md)), which are values of this machine and keep a run local; tools never do.
+
+```bash
+heavyq 3 --remote buildbox,spare -- npx tsc --noEmit                      # npx is read from the command
+heavyq 3 --remote auto --needs-tool envsubst,initdb -- bash ci/api.sh    # tools used inside the script
+```
+
+How it behaves:
+
+- **One question per remote, then cached.** The answer for each (remote, tool) is kept in the state directory
+  (`remote-tools/<remote>.json`, beside the ledger) for 10 minutes when the tool was found and 1 minute when it was not,
+  so every run, `why` and `status` share it. Changing the remote's `env_path` or transport asks again at once. Local
+  runs are never probed.
+- **Only the scheduler asks.** The run that waits for a slot does the asking (outside the queue lock, in parallel,
+  after the remote's metrics probe has answered). `why`, `status`, the dashboard and the Claude Code hook only read the
+  stored answer: they never touch the network. A remote that cannot be asked is not skipped; not knowing is not a miss.
+- **Skipped, and said so.** `heavyq why <lane>` shows `box: lacks envsubst, initdb on its PATH (see remote.env_path)`
+  for a waiting ticket, and `status --json` carries it in `waiting[].reasons`. The anti-starvation bypass never
+  applies to it: waiting longer does not install a tool.
+- **Nowhere to go fails fast.** With a single `--remote X` (or a list of remotes only, or `auto` when this machine is
+  not eligible) where every candidate lacks a tool, the run exits 2 **before anything is pushed**, naming the missing
+  tools, the remote and its `remote.env_path`: `remote box lacks envsubst (remote.env_path is not set): put the
+  directory that has them in remote.env_path, or run elsewhere (--remote local)`. Where this machine is a candidate the
+  run is placed here instead.
+- **Exit 127 on a remote** gets one more line, naming the remote and its `env_path`: `exit 127: command not found on
+  box: its PATH is the ssh PATH plus remote.env_path (not set); set it, or declare the tools with --needs-tool so
+  placement avoids this remote`. In agent mode it is the digest's `next:` line.
+- **`heavyq doctor`** lists, per remote, which of `go`, `node`, `npx`, `pnpm`, `python3`, `cargo`, `docker` and the
+  `needs_tools` of this repository's `heavyq.toml` resolve there (`remote box: found: go, python3; missing: node, ...`).
+  It asks every remote afresh, so run it when a placement surprises you; it does not change doctor's exit code.
 
 ## Sibling repositories: `--with`
 
@@ -149,7 +199,8 @@ shell) for its PATH, so whatever `~/.zprofile` and `~/.bash_profile` set is visi
 that hangs is cut off after 10 s). `~/.zshrc` is not read by a login shell that is not interactive, so for
 anything set only there use `env_path`: colon-separated directories put first on the command's PATH, with a
 leading `~/` meaning the remote home. It works on Linux remotes too. Quotes, `$`, backticks and control
-characters are refused when the config loads.
+characters are refused when the config loads. Whether a tool resolves on that PATH is what placement asks before it
+chooses the remote: see [placement by tools](#placement-by-tools---needs-tool).
 
 macOS ships bash 3.2, which runs the job script and the `cache_hook`: avoid bash 4 features (`mapfile`,
 associative arrays) and GNU-only flags (`cp -al`, `mv -T`, `sha256sum`) in hooks. Requirements: `git` and Perl

@@ -9,6 +9,7 @@ import (
 	"github.com/LysCongThanh/heavyq/internal/config"
 	"github.com/LysCongThanh/heavyq/internal/pools"
 	"github.com/LysCongThanh/heavyq/internal/repoconfig"
+	"github.com/LysCongThanh/heavyq/internal/toolneed"
 )
 
 // The Go types say which keys exist and their types. What only the validators know (required keys, ranges,
@@ -57,6 +58,11 @@ func patchRepoFile(root *jsonschema.Schema) {
 	needs := prop(gate, "needs")
 	needs.Description = `Pool values every command holds while it runs, for example ["pg", "port:2"]. A gate with needs runs on this machine.`
 	needs.Items.Pattern = `^[a-z][a-z0-9_]{0,31}(:[0-9]+)?$`
+	tools := prop(gate, "needs_tools")
+	tools.Description = `Commands every command of the gate needs on the machine it runs on, for example ["envsubst", "initdb"]: plain names looked up on PATH. A remote whose job PATH lacks one is not used (passed to the run as --needs-tool). Unlike needs, which names pools of this machine, tools do not keep the gate here.`
+	tools.MaxItems = u64(toolneed.MaxTools)
+	tools.Items.Pattern = `^[A-Za-z0-9][A-Za-z0-9._+-]*$`
+	tools.Items.MaxLength = u64(64)
 	with := prop(gate, "with")
 	with.Description = `Sibling repositories every command needs next to this one, "name@ref" (a directory next to the repository, or a path containing "/"; ref defaults to HEAD). Passed to the run as --with: pinned to a commit, shipped with it on remote runs, and part of the proof identity.`
 	with.Items.MinLength = u64(1)

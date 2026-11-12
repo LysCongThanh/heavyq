@@ -29,7 +29,8 @@ The remote path is tested through a `sh -c` transport, which runs the same code 
 | `internal/slots` | `flock(2)` slot files (compatible with `flock <file> cmd`) |
 | `internal/procinfo` | process identity and per-lane CPU attribution from `/proc` (Linux) or `ps` (macOS) |
 | `internal/metrics` | RAM / load / cores from `/proc` or `sysctl` + `vm_stat` (macOS), placement score |
-| `internal/remote` | transport, probe, `git push` of exact commits, the embedded remote job script |
+| `internal/remote` | transport, probe, `git push` of exact commits, the embedded remote job script; `ProbeTools` (does a command resolve on the PATH a job gets, answered by that same script) and its per-remote on-disk answer cache |
+| `internal/toolneed` | pure: tool names (plain command names, fail closed) and the tools a command implies (`FromArgv`: through `env`, `sh -c`, `bash -c`) |
 | `internal/config` | TOML config, defaults, validation |
 | `internal/history` | the run ledger: JSONL records (commit, tree, session, ...), ULIDs, monthly rotation; `ReadTail` reads the newest records backwards, `Each`/`EachFrom` stream; `historytest` makes synthetic ledgers for tests |
 | `internal/ledgerindex` | rebuildable indexes beside the ledger (per lane, per tree), written under a lock where a record is appended (`Append`); hot-path reads (`TreeRuns`, `LastOfLane`, `Recent`) with a bounded-tail fallback; `heavyq doctor --reindex`. See `docs/ledger.md` |

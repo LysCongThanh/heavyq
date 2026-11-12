@@ -94,6 +94,11 @@ const (
 // failNext is the one thing to do after a command failed.
 func (r *run) failNext(rc int, machine string) string {
 	switch {
+	case rc == 127 && machine != config.LocalName:
+		if m, ok := r.cfg.Machine(machine); ok {
+			return notFoundOn(m) + ", then re-run"
+		}
+		return "command not found on " + machine + "; check its name and PATH, then re-run"
 	case rc == 127:
 		return "command not found; check its name and PATH, then re-run"
 	case rc == 126:
@@ -125,6 +130,8 @@ func (r *run) digestNotRun(rc int) {
 		res.Next = nextRetryLater
 	case rc == ExitRemoteDown:
 		res.Next = nextRemoteDown
+	case r.toolGap:
+		res.Next = "set remote.env_path to where the tools live (or fix --needs-tool), or add --remote local, then re-run"
 	default: // exit 2: the code changed while it waited, or the queue itself failed (see Why)
 		res.Next = "run it again; if that repeats, `heavyq why` explains the queue"
 	}

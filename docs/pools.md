@@ -84,5 +84,6 @@ the cache and proof treat runs on different databases as the same run.
 
 ## Limits
 
-Remote machines have no pools: a remote cannot satisfy `--needs` yet. Values are leased, not created: heavyq does not
+Remote machines have no pools: a remote cannot satisfy `--needs` yet. (`--needs` is for pools, values of this machine. The
+commands a run needs on a remote, such as `envsubst`, are `--needs-tool`: see [remote](remote.md#placement-by-tools---needs-tool).) Values are leased, not created: heavyq does not
 start databases or free ports, it only makes sure two runs never get the same name or port from the same pool.

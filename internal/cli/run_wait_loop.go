@@ -28,6 +28,9 @@ func (r *run) waitForTurn() (*claim, int) {
 			return nil, ExitCancelled
 		}
 		r.probes.refresh(r.cfg, r.me.Candidates)
+		if rc := r.checkTools(); rc != 0 {
+			return nil, rc
+		}
 		if len(r.pl.siblings) > 0 || !r.pl.refIsHead {
 			r.pl.refreshLocal()
 			if r.pl.target == config.LocalName && r.pl.localWhy != "" {

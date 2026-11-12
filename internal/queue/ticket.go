@@ -33,6 +33,10 @@ type Ticket struct {
 	Pools map[string][]string `json:"pools,omitempty"`
 	// With are the pinned --with sibling repositories, "name@sha12".
 	With []string `json:"with,omitempty"`
+	// Tools are the commands the run needs where it runs (--needs-tool, a gate's needs_tools, and the command
+	// word of the run itself). A remote that lacks one is passed over; the file carries them so that `why` and
+	// `status`, which are other processes, can say so.
+	Tools []string `json:"tools,omitempty"`
 
 	Machine   string    `json:"machine,omitempty"`
 	Slot      string    `json:"slot,omitempty"`

@@ -69,6 +69,10 @@ func evaluate(in evalInput) (*claim, map[string]string) {
 			reasons[op.Machine] = pausedReason
 			continue
 		}
+		if why := in.toolReason(op.Machine); why != "" { // a remote without the run's tools is no candidate
+			reasons[op.Machine] = why
+			continue
+		}
 		v := buildView(in.cfg, op.Machine, in.snap, in.probes, in.cfg.Queue.HoldFor.Duration)
 		forced := op.Head && schedule.BypassApplies(in.ticket) && in.headWait >= in.cfg.Queue.ForceAfter.Duration
 		gate := schedule.GateInput{Enabled: in.cfg.GateEnabled(), Forced: forced, Light: in.ticket.Light}

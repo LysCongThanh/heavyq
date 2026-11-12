@@ -3,12 +3,12 @@
 | Code | Meaning |
 |---|---|
 | *command's own* | the command ran; this is its exit code (128+n if killed by signal n) |
-| 2 | usage or setup error (nothing ran) |
+| 2 | usage or setup error (nothing ran). Also: every remote the run may use lacks a tool it needs (`--remote X`, a list of remotes, or `auto` when this machine is not eligible), reported before any code is pushed; see [remote](remote.md#placement-by-tools---needs-tool) |
 | 75 | `--max-wait` elapsed before the ticket's turn (EX_TEMPFAIL: retry later) |
 | 76 | the ticket can only run remotely and its remotes were unreachable for `remote_down_max` |
 | 77 | remote preparation failed (push, worktree, cache hook, or a slot taken outside the queue) |
 | 78 | cancelled by an operator (`heavyq cancel` or the dashboard) |
-| 127 / 126 | command not found / not executable. Also 127 under `--strict`, in gates and in item proofs when a run exited 0 but its output has a shell "command not found" line (see below) |
+| 127 / 126 | command not found / not executable. On a remote, 127 also prints one line naming the remote and its `remote.env_path` (the PATH there is the ssh PATH plus `env_path`). Also 127 under `--strict`, in gates and in item proofs when a run exited 0 but its output has a shell "command not found" line (see below) |
 | 255 | connection to the remote lost mid-run (the remote side stops the command) |
 
 ## A 0 that is not trusted (`PASS?`)

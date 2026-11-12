@@ -96,6 +96,7 @@ prio   = 3                             # optional, 1-9, default 3
 light  = false                         # optional, may use the light slots
 remote = "local"                       # optional: local (default) | auto | <remote name>
 needs  = ["pg", "port:2"]              # optional: pool values each command holds while it runs (see pools.md)
+needs_tools = ["envsubst", "initdb"]   # optional: commands that must resolve on the machine it runs on (see remote.md)
 with   = ["shared-schema@v2.1.0"]      # optional: sibling repos next to this one, pinned (see remote.md)
 need_gh = false                        # optional: the commands use this machine's GitHub CLI login: run here only
 
@@ -119,6 +120,7 @@ max_proof_share = 1.0                  # share of the 30 min lease the expected 
 | `gate.light` | bool | `false` | |
 | `gate.remote` | string | `"local"` | `local`, `auto`, a remote name (`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`), or an ordered list `"a,b,c"` of `local` and remote names (the first with room, see [remote](remote.md#an-ordered-list-of-machines)). Whether a remote exists is checked against your own config when the gate runs. |
 | `gate.needs` | list of strings | none | `pool` or `pool:N` entries, each pool once; every command of the gate holds them while it runs, see [pools](pools.md). With `needs`, `remote` must be `local`, `auto` or a list that names `local` (the run stays local). |
+| `gate.needs_tools` | list of strings | none | plain command names (`[A-Za-z0-9][A-Za-z0-9._+-]*`, at most 64 characters, at most 16 in all, no path, no shell syntax) that every command needs on the machine it runs on; passed to every command as `--needs-tool`. A remote whose job PATH lacks one is passed over, so a script that uses `envsubst` or `initdb` is not sent where they are missing. The first word of each command is checked as well, without declaring it. Not the pools of `needs`: tools do not keep the gate on this machine. See [remote](remote.md#placement-by-tools---needs-tool). |
 | `gate.with` | list of strings | none | sibling repositories each command needs next to this one: `"name"` or `"name@ref"` (a directory next to the repository, or a path containing `/`). Passed to every command as `--with`: pinned at the start of the run, shipped with remote runs, and part of the proof, so a sibling at another commit is another run, and a sibling that cannot be resolved proves nothing. See [remote](remote.md#sibling-repositories---with). |
 | `gate.need_gh` | bool | `false` | the commands call the GitHub CLI with this machine's login, so the gate runs here only (passes `--need-gh`). Not with a named `remote`; it overrides a `[proof] remote` default, and `--remote <name>` on the command line is exit 2. |
 | `pool` | tables | none | `[[pool]]` tables, as in the user config; a pool here replaces the user's pool of the same name. See [pools](pools.md). |

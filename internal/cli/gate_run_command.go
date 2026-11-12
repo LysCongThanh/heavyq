@@ -248,6 +248,9 @@ func gateRunArgs(g repoconfig.Gate, cmd, lane string, fresh bool) []string {
 	if len(g.Needs) > 0 {
 		args = append(args, "--needs", strings.Join(g.Needs, ","))
 	}
+	if len(g.NeedsTools) > 0 {
+		args = append(args, "--needs-tool", strings.Join(g.NeedsTools, ","))
+	}
 	for _, w := range g.With {
 		args = append(args, "--with", w)
 	}
