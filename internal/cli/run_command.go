@@ -89,7 +89,8 @@ func runCommandWith(cfg *config.Config, args []string, stderr io.Writer, got **r
 	*got = r
 	r.out = newRunOutput(mode, o.Digest, stderr, r.t0, o.Lane)
 	defer r.out.discardLog()
-	signal.Notify(r.sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(r.sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	survivePipeReaderGone()
 	defer signal.Stop(r.sigs)
 	defer r.cacheRelease()
 	if rc, done := r.cachePhase(o.Lane); done {

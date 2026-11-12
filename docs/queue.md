@@ -19,7 +19,12 @@ heavyq 3 --lane api -- npm test
 
 - **Priority tickets.** Priority 1-9 (lower runs first), FIFO within a priority. A ticket is a file in a
   queue directory. If its process dies, the ticket is pruned (pid plus start time, so a reused pid
-  doesn't keep it alive). Ctrl-C, SIGTERM and SIGHUP clean up. `--max-wait` gives up with exit 75.
+  doesn't keep it alive). Ctrl-C, SIGTERM, SIGHUP and SIGQUIT clean up: the whole process tree of the command
+  gets SIGTERM (SIGKILL after 10 s, or at once on a second signal), and heavyq keeps the slot until all of it is
+  gone. A local command runs under a small lifeline process (heavyq itself), so if heavyq is killed outright
+  (`kill -9`), the command's tree is stopped too instead of running on outside the queue. A reader of heavyq's
+  output that goes away (`heavyq ... | head`) does not stop the run: heavyq keeps the command's output for its
+  log and digest and records the run. `--max-wait` gives up with exit 75.
 - **Slots.** Each machine has N heavy slots and M light slots. `--light` jobs (lint, typecheck, unit tests)
   can use light slots, and jump ahead of waiting heavy jobs into them. Heavy jobs never use light slots,
   so they lose nothing. Slots are plain `flock(2)` files, so existing `flock <file> cmd` users still

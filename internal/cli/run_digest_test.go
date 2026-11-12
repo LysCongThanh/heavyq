@@ -156,8 +156,17 @@ func TestDigestIsOffForHumansUnlessAsked(t *testing.T) {
 // The human path must keep handing the command the process's own streams:
 // they stay a terminal (colours, line buffering) and nothing copies the bytes.
 func TestHumanStreamsAreTheRealOnesWithoutADigest(t *testing.T) {
+	// The real file, or (when it is not a terminal) the same file behind the
+	// sink that outlives a reader that went away (output_reader_gone.go).
+	real := func(w io.Writer) *os.File {
+		if s, ok := w.(*readerGoneSink); ok {
+			return s.f
+		}
+		f, _ := w.(*os.File)
+		return f
+	}
 	o := newRunOutput(agentmode.Human, false, io.Discard, time.Now(), "x")
-	if o.capture != nil || o.stdout != io.Writer(os.Stdout) || o.stderr != io.Writer(os.Stderr) {
+	if o.capture != nil || real(o.stdout) != os.Stdout || real(o.stderr) != os.Stderr {
 		t.Fatalf("human mode wraps the command's streams: %+v", o)
 	}
 	if a := newRunOutput(agentmode.Agent, false, io.Discard, time.Now(), "x"); a.capture == nil || a.stdout == io.Writer(os.Stdout) {
