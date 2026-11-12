@@ -54,6 +54,26 @@ cache), `CLAUDE_CONFIG_DIR` (`--scope user` target). Commands run locally get `H
 `HEAVYQ_LANE` and `HEAVYQ_ACTIVE=1` (the hook never rewrites while it is set), plus `HEAVYQ_<POOL>` /
 `HEAVYQ_<POOL>_N` for each value leased with `--needs` ([pools](pools.md)).
 
+## Editing the config while tickets wait
+
+heavyq has no daemon: each waiting `heavyq <prio> -- cmd` polls for itself. On every poll it checks the config file
+it was started with (modification time and size, so an idle poll is one `stat`) and, when the file changed, reads
+it again. A new slot in `local.legacy_lock_files`, more `heavy_slots`, a raised `max_load_ratio`, a different
+`force_after` or `poll`, a changed `[[remote]]` entry: a ticket that already waits uses it from its next poll, the
+same file `heavyq status` and `heavyq why` read, so "starts on the next poll" there is true of the waiter. A
+ticket you queue after the edit is not held up by a stale head ticket.
+
+- **A bad edit changes nothing.** A file that does not parse, fails validation (an unsafe or out-of-range value),
+  is deleted, or no longer has the pools a waiting `--needs` asks for is refused as a whole: the waiter keeps the
+  last good config and says so once on stderr (`config change ignored, waiting on the last good config: ...`),
+  not at every poll. Fix the file and the next poll takes it. `status` and `why` are fresh processes, so they
+  fail on the broken file as they always did.
+- **What stays as submitted.** The ticket's own place in the queue and its candidate machines, its turn order
+  (priority, then FIFO: an edit never reorders tickets), and the `[cache]` section, which is part of what
+  identifies the run.
+- **What is read once.** Only a ticket that waits looks at the file again. A command that already runs keeps
+  the config it was admitted under, and the repository's `heavyq.toml` is read when the ticket is queued.
+
 ## Editor support: JSON Schemas
 
 Three JSON Schemas (draft 7) describe the files heavyq reads and writes. They are generated from the Go types the

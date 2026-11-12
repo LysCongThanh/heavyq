@@ -27,6 +27,7 @@ func (r *run) waitForTurn() (*claim, int) {
 			r.cancelled = true
 			return nil, ExitCancelled
 		}
+		r.reloadConfig()
 		r.probes.refresh(r.cfg, r.me.Candidates)
 		if len(r.pl.siblings) > 0 || !r.pl.refIsHead {
 			r.pl.refreshLocal()

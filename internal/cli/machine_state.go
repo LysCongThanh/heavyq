@@ -35,6 +35,13 @@ func newProbeCache(timeout time.Duration) *probeCache {
 	return &probeCache{timeout: timeout, entries: map[string]probeEntry{}}
 }
 
+// setTimeout changes the probe timeout (a reloaded config).
+func (c *probeCache) setTimeout(d time.Duration) {
+	c.mu.Lock()
+	c.timeout = d
+	c.mu.Unlock()
+}
+
 // refresh probes the given remotes whose cache entry expired, in parallel.
 func (c *probeCache) refresh(cfg *config.Config, names []string) {
 	var wg sync.WaitGroup
@@ -56,7 +63,10 @@ func (c *probeCache) refresh(cfg *config.Config, names []string) {
 		wg.Add(1)
 		go func(m config.MachineConfig) {
 			defer wg.Done()
-			res, err := remote.Probe(m, c.timeout)
+			c.mu.Lock()
+			timeout := c.timeout
+			c.mu.Unlock()
+			res, err := remote.Probe(m, timeout)
 			c.mu.Lock()
 			c.entries[m.Name] = probeEntry{res: res, err: err, at: time.Now()}
 			c.mu.Unlock()

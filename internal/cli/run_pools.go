@@ -65,11 +65,7 @@ func (r *run) preparePools() error {
 	if len(r.opts.Needs) == 0 {
 		return nil
 	}
-	dir := r.opts.Repo
-	if dir == "" {
-		dir = r.pl.wd
-	}
-	set, err := poolSetFor(r.cfg, dir)
+	set, err := poolSetFor(r.cfg, r.needsDir())
 	if err != nil {
 		return err
 	}
