@@ -2,11 +2,12 @@
 
 | Code | Meaning |
 |---|---|
-| *command's own* | the command ran; this is its exit code (128+n if killed by signal n) |
+| *command's own* | the command ran; this is its exit code (128+n if killed by signal n). A command that exits 77 itself (the automake/meson SKIP code) is a failed run, not a remote setup failure, here or on a remote |
+| 96 | on a remote: the command itself exited 97, 98 or 255, which the remote side reserves (slot busy, setup failed, and ssh's own code for a dropped connection); the job's stderr names the original code |
 | 2 | usage or setup error (nothing ran) |
 | 75 | `--max-wait` elapsed before the ticket's turn (EX_TEMPFAIL: retry later) |
 | 76 | the ticket can only run remotely and its remotes were unreachable for `remote_down_max` |
-| 77 | remote preparation failed (push, worktree, cache hook, or a slot taken outside the queue) |
+| 77 | remote preparation failed (push, checkout, cache hook, or a slot taken outside the queue); the command did not run |
 | 78 | cancelled by an operator (`heavyq cancel` or the dashboard) |
 | 127 / 126 | command not found / not executable. Also 127 under `--strict`, in gates and in item proofs when a run exited 0 but its output has a shell "command not found" line (see below) |
 | 255 | connection to the remote lost mid-run (the remote side stops the command) |
