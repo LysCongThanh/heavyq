@@ -10,7 +10,7 @@
 #         HEAVYQ_WATCH_STDIN=1  stdin is a lifeline: EOF means heavyq died
 #         HEAVYQ_ENV_PATH    directories put first on PATH ("~/" = $HOME; the remote's env_path)
 # Portable: runs on Linux (flock, setsid) and on stock macOS (bash 3.2, Perl instead of flock/setsid).
-# Exit: the command's code (97/98 from the command become 96);
+# Exit: the command's code (97/98/255 from the command become 96);
 #       97 = slot busy, 98 = setup failed (nothing was run).
 set -uo pipefail
 W="$1"; REPO="$2"; SHA="$3"; LABEL="$4"; SLOT="$5"
@@ -144,5 +144,6 @@ fi
 CHILD=$!
 wait "$CHILD"; rc=$?
 kill_group "$CHILD"; CHILD=""
-[[ "$rc" -ne 97 && "$rc" -ne 98 ]] || rc=96
+# 97/98 are this script's own codes and 255 is ssh's "connection lost": the command's own become 96.
+[[ "$rc" -ne 97 && "$rc" -ne 98 && "$rc" -ne 255 ]] || rc=96
 exit "$rc"

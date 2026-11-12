@@ -9,7 +9,11 @@
 | 77 | remote preparation failed (push, worktree, cache hook, or a slot taken outside the queue) |
 | 78 | cancelled by an operator (`heavyq cancel` or the dashboard) |
 | 127 / 126 | command not found / not executable. Also 127 under `--strict`, in gates and in item proofs when a run exited 0 but its output has a shell "command not found" line (see below) |
-| 255 | connection to the remote lost mid-run (the remote side stops the command) |
+| 255 | connection to the remote lost mid-run (the remote side stops the command). The ledger line is `result: "interrupted"`: it neither fails nor proves a gate |
+| 96 | on a remote: the command itself exited 97, 98 or 255, which the remote job keeps for its own codes |
+
+On this machine every code is the command's own: a local command that exits 77, 78 or 255 itself is a failure of the
+command, not a remote or queue event.
 
 ## A 0 that is not trusted (`PASS?`)
 

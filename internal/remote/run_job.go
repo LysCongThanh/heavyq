@@ -17,12 +17,13 @@ import (
 //go:embed remote_job.sh
 var jobScript string
 
-// Job exit codes reserved by remote_job.sh (the command's own 97/98 are
+// Job exit codes reserved by remote_job.sh (the command's own 97/98/255 are
 // remapped to 96 so these stay unambiguous).
 const (
 	ExitSlotBusy    = 97
 	ExitSetupFailed = 98
-	// ExitConnectionLost is what ssh returns when the connection drops.
+	// ExitConnectionLost is what ssh returns when the connection drops. The job
+	// never returns it for the command, so it always means the transport.
 	ExitConnectionLost = 255
 )
 

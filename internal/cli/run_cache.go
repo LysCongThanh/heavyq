@@ -103,6 +103,7 @@ func (r *run) cachePhase(lane string) (rc int, done bool) {
 			return ExitMaxWait, true
 		}
 		if s := r.pollOrSignal(followerPoll); s != nil {
+			r.interrupted = true
 			r.digestNotRun(signalExit(s))
 			return signalExit(s), true
 		}
@@ -153,8 +154,11 @@ func (r *run) replayedCheckout() gitutil.Checkout {
 }
 
 // cacheFinish stores the leader's result (when the command really ran on
-// the same clean tree) and hands leadership back.
-func (r *run) cacheFinish(machine string, rc int, ran bool, runSecs float64) {
+// the same clean tree) and hands leadership back. co is the code the command
+// ran on (settled, for a local run): the key is computed before the queue
+// wait, so a tree edited during the wait and restored by the end has the key
+// again, but the result is of the edited tree and must not be stored under it.
+func (r *run) cacheFinish(machine string, rc int, ran bool, runSecs float64, co gitutil.Checkout) {
 	cs := r.cache
 	if cs == nil || cs.lead == nil || cs.rec == nil {
 		return
@@ -173,6 +177,9 @@ func (r *run) cacheFinish(machine string, rc int, ran bool, runSecs float64) {
 	case key != cs.key:
 		rec.Abort()
 		cs.note = "the work tree changed during the run (" + orDefault(why, "different commit") + "); nothing stored"
+	case co.Tree != cs.tree:
+		rec.Abort()
+		cs.note = "the command ran on another tree than the one the key was computed on; nothing stored"
 	case machine == config.LocalName && r.siblingDrift() != "":
 		rec.Abort()
 		cs.note = "a --with sibling changed during the run (" + r.siblingDrift() + "); nothing stored"

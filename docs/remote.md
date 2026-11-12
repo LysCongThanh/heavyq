@@ -41,7 +41,8 @@ What a remote run sees, and what it doesn't:
   remote worktree.
 - **Clean teardown.** The remote side holds a lifeline on stdin. If heavyq dies, even by SIGKILL, or the
   connection drops, the remote stops the command's process group and removes the worktree. Exit 255 means
-  the connection was lost.
+  the connection was lost: the run proves nothing either way (its ledger line is `interrupted`). A remote
+  command's own exit 97, 98 or 255 comes back as 96, so 255 from a remote is never the command's.
 
 ## An ordered list of machines
 

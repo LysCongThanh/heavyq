@@ -50,6 +50,13 @@ type run struct {
 }
 
 func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {
+	var r *run
+	return runCommandWith(cfg, args, stderr, &r)
+}
+
+// runCommandWith is runCommand that also hands back the run (nil when it
+// failed before one existed), for a caller that needs to know how it ended.
+func runCommandWith(cfg *config.Config, args []string, stderr io.Writer, got **run) int {
 	mode := outputMode(stderr)
 	o, err := parseRunArgs(args, cfg)
 	if err != nil {
@@ -79,6 +86,7 @@ func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {
 	r := &run{cfg: cfg, opts: o, pl: pl, q: q, stderr: stderr, t0: time.Now(), start: start,
 		probes: newProbeCache(cfg.Queue.ProbeTimeout.Duration),
 		sigs:   make(chan os.Signal, 4), scan: &suspectScan{}}
+	*got = r
 	r.out = newRunOutput(mode, o.Digest, stderr, r.t0, o.Lane)
 	defer r.out.discardLog()
 	signal.Notify(r.sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)

@@ -55,6 +55,7 @@ func (r *run) waitForTurn() (*claim, int) {
 			return nil, ExitMaxWait
 		}
 		if s := r.pollOrSignal(r.cfg.Queue.Poll.Duration); s != nil {
+			r.interrupted = true
 			return nil, signalExit(s)
 		}
 	}
@@ -120,11 +121,16 @@ func (r *run) round(headSince *time.Time) (*claim, int, int, []*queue.Ticket, er
 }
 
 // stillSafeRemotely re-verifies an implicit auto ticket right before it goes
-// remote, and ships the commit that is checked out now.
+// remote, and ships the commit that is checked out now. A --ref other than
+// HEAD was pinned to its commit at enqueue and keeps it: that commit is what
+// the run was asked for.
 func (r *run) stillSafeRemotely() bool {
 	repo, why := autoEligible(r.pl.wd, &r.opts, r.pl.siblings)
 	if why != "" || repo != r.pl.repo {
 		return false
+	}
+	if !r.pl.refIsHead {
+		return true
 	}
 	sha, err := gitutil.ResolveCommit(repo, "HEAD")
 	if err != nil {

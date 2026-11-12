@@ -69,9 +69,12 @@ func (r *run) digestRan(rc int, machine string, co gitutil.Checkout, ran, waited
 	case r.interrupted:
 		res.Verdict, res.Why = agentmode.Interrupted, fmt.Sprintf("stopped by signal %d", rc-128)
 		res.Next = "run it again if you still need the result"
-	case rc == ExitRemoteSetup:
+	case rc == ExitRemoteSetup && machine != config.LocalName: // locally, 77 is the command's own
 		res.Verdict, res.Why = agentmode.NotRun, "remote setup on "+machine+" failed; the command did not run"
 		res.Next = nextRemoteDown
+	case rc == ExitConnLost && machine != config.LocalName:
+		res.Verdict, res.Why = agentmode.Interrupted, "the connection to "+machine+" was lost; the remote stopped the command"
+		res.Next = r.failNext(rc, machine)
 	case r.suspect != "":
 		res.Why, res.Next = r.suspectWhy(rc != 0), nextSuspect
 		if rc != 0 { // strict: it is a proof, so a failure

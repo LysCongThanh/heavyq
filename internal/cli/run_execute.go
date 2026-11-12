@@ -33,9 +33,9 @@ func (r *run) execute(c *claim) int {
 	}
 	runSecs := time.Since(runStart).Seconds()
 	rc = r.judgeSuspect(rc)
-	ran := !r.interrupted && !r.cancelled && rc != 126 && rc != 127 &&
-		(c.machine == config.LocalName || (rc != ExitRemoteSetup && rc != ExitConnLost)) && r.suspect == ""
-	r.cacheFinish(c.machine, rc, ran, runSecs)
+	remoteNoRun := c.machine != config.LocalName && (rc == ExitRemoteSetup || rc == ExitConnLost)
+	ran := !r.interrupted && !r.cancelled && rc != 126 && rc != 127 && !remoteNoRun && r.suspect == ""
+	r.cacheFinish(c.machine, rc, ran, runSecs, co)
 	rec := history.Record{End: time.Now(), Machine: c.machine, Lane: r.me.Lane, Prio: r.me.Prio, Light: r.me.Light,
 		WaitSecs: waited.Seconds(), RunSecs: runSecs, Exit: rc, Cmd: r.me.Cmd, Forced: c.forced,
 		CPUSecs: r.cpuSecs, MaxRSSMB: r.maxRSSMB}
@@ -48,8 +48,13 @@ func (r *run) execute(c *claim) int {
 		rec.Result = history.OutcomeInterrupted
 	case r.suspect != "":
 		rec.Result = history.OutcomeSuspect // exit 0 (127 under --strict), but the shell lost a command: no proof
-	case rc == ExitRemoteSetup || rc == 126 || rc == 127:
-		rec.Result = history.OutcomeGaveUp // the command never started
+	case (rc == ExitRemoteSetup && c.machine != config.LocalName) || rc == 126 || rc == 127:
+		rec.Result = history.OutcomeGaveUp // the command never started (a local 77 is the command's own)
+	case rc == ExitConnLost && c.machine != config.LocalName:
+		// The connection dropped and the remote stopped the command: it did not
+		// run to its end, so it proves nothing either way (remote_job.sh remaps
+		// a command's own 255, so this 255 is always the transport's).
+		rec.Result = history.OutcomeInterrupted
 	}
 	if r.cache != nil {
 		rec.Cache, rec.CacheNote = r.cache.status, r.cache.note
@@ -100,9 +105,12 @@ func (r *run) runLocal(c *claim) int {
 	}
 	r.tree = newProcessTree(cmd.Process.Pid, subreaper)
 	return r.supervise(func(s os.Signal) { _ = cmd.Process.Signal(s) }, func() int {
-		rc := processExit(cmd.Wait())
+		err := cmd.Wait()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			r.note("a background process kept the command's output open; stopped reading it %s after the command exited", cmd.WaitDelay)
+		}
 		r.cpuSecs, r.maxRSSMB = childUsage(cmd.ProcessState)
-		return rc
+		return commandExit(cmd.ProcessState, err)
 	})
 }
 
@@ -131,6 +139,7 @@ func (r *run) runRemote(c *claim) int {
 	sibs := siblingIDs(r.pl.siblings)
 	select {
 	case s := <-r.sigs:
+		r.interrupted = true // stopped before the job started: not a result of the command
 		return signalExit(s)
 	default:
 	}
@@ -233,6 +242,22 @@ func childUsage(ps *os.ProcessState) (float64, int) {
 		rss /= 1024 // bytes on macOS
 	}
 	return cpu, int(rss)
+}
+
+// commandExit is the exit code of a command that was waited for: its own
+// status whenever the process is known to have ended. An error on top of it (a
+// background process still held the output when WaitDelay ran out, the output
+// could not be copied) says nothing about how the command itself ended.
+func commandExit(ps *os.ProcessState, err error) int {
+	if ps != nil {
+		if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal())
+		}
+		if ps.Exited() {
+			return ps.ExitCode()
+		}
+	}
+	return processExit(err)
 }
 
 // processExit converts a Wait error into a shell-style exit code.
