@@ -109,8 +109,10 @@ func TestPermissionCheckJudgesTheBinaryTheHookWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := permissionResults(cfg, root, []string{"go test ./..."})
+	// Text clips the command (a long test-binary path ends in "~" there); the
+	// rule Fix proposes carries the binary's full path.
 	for _, f := range res.Found {
-		if strings.Contains(f.Text, bin+" 4 --lane api") {
+		if strings.Contains(f.Fix, `"Bash(`+bin+" 4") {
 			return
 		}
 	}

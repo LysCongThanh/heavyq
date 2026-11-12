@@ -36,7 +36,7 @@ func TestE2EDashRefusalClosesTheConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	req := "POST /api/v1/tickets/x/cancel HTTP/1.1\r\nHost: " + addr + "\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{"
 	if _, err := io.WriteString(c, req); err != nil {
 		t.Fatal(err)

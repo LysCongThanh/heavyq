@@ -14,16 +14,28 @@ import (
 
 // cleanEnvRemote is a remote reached through `env -i ... sh -c`: it sees none
 // of heavyq's environment, like a login over ssh, and has its own default for
-// FEATURE_X.
+// FEATURE_X. It keeps the real HOME (git on PATH may be a wrapper that finds
+// the real git through it) and the rig's own git config.
 func cleanEnvRemote(h *rig, extra string) string {
 	work := filepath.Join(h.root, "remote-work")
+	login := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"),
+		"GIT_CONFIG_GLOBAL=" + filepath.Join(h.root, "gitconfig"), "GIT_CONFIG_NOSYSTEM=1", "FEATURE_X=login-default"}
 	return baseConfig + "[cache]\nenv = [\"FEATURE_X\"]\n" + `[[remote]]
 name = "box"
-transport = ["env", "-i", "PATH=` + os.Getenv("PATH") + `", "HOME=` + h.root + `", "FEATURE_X=login-default", "sh", "-c"]
+transport = ["env", "-i", ` + tomlStrings(login) + `, "sh", "-c"]
 work_dir = "` + work + `"
 git_url = "` + filepath.Join(work, "git") + `"
 heavy_slots = 1
 ` + extra
+}
+
+// tomlStrings is vals as the items of a TOML array of strings.
+func tomlStrings(vals []string) string {
+	q := make([]string, len(vals))
+	for i, v := range vals {
+		q[i] = strconv.Quote(v)
+	}
+	return strings.Join(q, ", ")
 }
 
 // The cache.env variables are part of what a run is (its run_id and cache

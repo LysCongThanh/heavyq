@@ -35,21 +35,25 @@ func TestRigCleanupStopsWhatAHelperStarted(t *testing.T) {
 // The developer's own git configuration (a global commit-msg hook, excludes,
 // templates) must not reach the rig's repositories: a contributor whose hook
 // enforces conventional commits would otherwise fail every repo-based test.
+// The global file is planted through GIT_CONFIG_GLOBAL, not a fake HOME: git
+// on PATH may be a wrapper that finds the real git through HOME.
 func TestRigGitIgnoresTheGlobalGitConfig(t *testing.T) {
-	home := t.TempDir()
-	hooks := filepath.Join(home, "hooks")
+	dir := t.TempDir()
+	hooks := filepath.Join(dir, "hooks")
 	if err := os.MkdirAll(hooks, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\necho rejected >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[core]\n\thooksPath = "+hooks+"\n"), 0o644); err != nil {
+	global := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(global, []byte("[core]\n\thooksPath = "+hooks+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("GIT_CONFIG_GLOBAL", "unset-below") // restored after the test
-	_ = os.Unsetenv("GIT_CONFIG_GLOBAL")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	if out, err := exec.Command("git", "config", "--global", "core.hooksPath").Output(); err != nil || len(out) == 0 {
+		t.Fatalf("this process does not see the planted global config: %q %v", out, err)
+	}
 	h := newSerialRig(t, baseConfig)
 	cmd := exec.Command("git", "config", "--global", "core.hooksPath")
 	cmd.Env = h.env
