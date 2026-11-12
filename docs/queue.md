@@ -19,7 +19,9 @@ heavyq 3 --lane api -- npm test
 
 - **Priority tickets.** Priority 1-9 (lower runs first), FIFO within a priority. A ticket is a file in a
   queue directory. If its process dies, the ticket is pruned (pid plus start time, so a reused pid
-  doesn't keep it alive). Ctrl-C, SIGTERM and SIGHUP clean up. `--max-wait` gives up with exit 75.
+  doesn't keep it alive; an exited process its parent has not reaped yet counts as dead). When the
+  check cannot tell (on macOS, `ps` failed or timed out), the ticket is kept. Ctrl-C, SIGTERM and SIGHUP
+  clean up. `--max-wait` gives up with exit 75.
 - **Slots.** Each machine has N heavy slots and M light slots. `--light` jobs (lint, typecheck, unit tests)
   can use light slots, and jump ahead of waiting heavy jobs into them. Heavy jobs never use light slots,
   so they lose nothing. Slots are plain `flock(2)` files, so existing `flock <file> cmd` users still
