@@ -68,7 +68,8 @@
       "properties": {
         "file": {
           "type": "string",
-          "description": "Checklist file, relative to the repository root (default .heavyq/anchor.md)."
+          "pattern": "\\.[mM][dD]$",
+          "description": "Checklist file: one .md file, relative to the repository root, not a directory (default .heavyq/anchor.md). It is left out of the tree id, so it can never name code."
         },
         "extra": {
           "items": {

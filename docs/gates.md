@@ -123,7 +123,7 @@ max_proof_share = 1.0                  # share of the 30 min lease the expected 
 | `gate.need_gh` | bool | `false` | the commands call the GitHub CLI with this machine's login, so the gate runs here only (passes `--need-gh`). Not with a named `remote`; it overrides a `[proof] remote` default, and `--remote <name>` on the command line is exit 2. |
 | `pool` | tables | none | `[[pool]]` tables, as in the user config; a pool here replaces the user's pool of the same name. See [pools](pools.md). |
 | `proof.remote` | string | unset | `[proof]`: where `item done --run` and `gate run` run proofs for gates without their own `remote` key; `local`, `auto`, a remote name or an ordered list `"a,b,c"`. Overrides `[proof]` of the user config. See [items](items.md#where-the-proof-runs). |
-| `anchor.file` | string | none | relative path inside the repository |
+| `anchor.file` | string | none | one `.md` file, a relative path inside the repository; not a directory (the tree id leaves this path out, see [below](#what-the-tree-id-ignores)) |
 | `anchor.extra` | list of strings | none | relative globs inside the repository |
 | `items.iterations` | integer | `3` | 1-20; proof runs an item is expected to need; `item claim` refuses an item whose proof p50 times this is over the lease budget |
 | `items.max_proof_share` | number | `1` | above 0, at most 1; the share of the 30 minute lease that budget is |
@@ -172,6 +172,12 @@ out a fixed set of bookkeeping paths, in the committed tree and in the edits ali
 Ticking an item, adding a decision or committing either one does not change the id, and an uncommitted change
 to these paths alone does not make the tree dirty (the result cache can still answer). Everything else counts,
 `heavyq.toml` included: changing a gate must void its proof. Other files under `.heavyq/` count too.
+
+Because the anchor file is left out with everything below it, `[anchor] file` must name a single `.md` file:
+`heavyq.toml` is rejected when it names a directory, a path ending in `/` or any other kind of file (code, for
+example). Should the path still turn out to be a directory, in the work tree or in the commit being identified,
+the tree id ignores the setting and leaves out the default `.heavyq/anchor.md` instead, so nothing under that
+directory ever escapes a proof.
 
 How the committed part is computed: a repository without those paths keeps `HEAD`'s tree id as is. Otherwise
 heavyq reads only the tree levels on the way to them (the root and `.heavyq/`, a handful of entries) and

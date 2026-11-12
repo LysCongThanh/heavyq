@@ -69,7 +69,9 @@ func patchRepoFile(root *jsonschema.Schema) {
 
 	anchor := def(root, "rawAnchor")
 	anchor.Description = "The anchor checklist: the work items of `heavyq item`."
-	prop(anchor, "file").Description = "Checklist file, relative to the repository root (default .heavyq/anchor.md)."
+	file := prop(anchor, "file")
+	file.Description = "Checklist file: one .md file, relative to the repository root, not a directory (default .heavyq/anchor.md). It is left out of the tree id, so it can never name code."
+	file.Pattern = `\.[mM][dD]$`
 	prop(anchor, "extra").Description = "Extra read-only sources, as globs relative to the repository root."
 
 	items := def(root, "rawItems")
