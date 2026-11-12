@@ -17,7 +17,7 @@ import "github.com/LysCongThanh/heavyq/internal/remote"
 // inode, so no lock of another queue is ever taken (macOS has no /proc/locks and
 // tries the lock for an instant, as heavyq does for its own). CPU is measured
 // over one second from two /proc/*/stat samples (Linux) and is ps(1)'s figure
-// elsewhere. Args: <work_dir> <foreign slot dirs, ":"-separated, or -> <top N> <slot names...>.
+// elsewhere. Args: <work_dir> <foreign slot dirs, ":"-separated, or -> <top N> <pids always listed, ","-separated, or -> <slot names...>.
 const fleetScriptTail = `
 export LC_ALL=C
 OS=$(uname -s 2>/dev/null)
@@ -50,19 +50,20 @@ fi
 if [ "$OS" = Linux ] && [ -r /proc/self/stat ]; then
 pg=$(getconf PAGESIZE 2>/dev/null || echo 4096)
 a=$(cat /proc/[0-9]*/stat 2>/dev/null); sleep 1; b=$(cat /proc/[0-9]*/stat 2>/dev/null)
-tbl=$(printf '%s\n--\n%s\n' "$a" "$b" | awk -v pg="$pg" -v n="$N" "$LINUX_AWK")
+tbl=$(printf '%s\n--\n%s\n' "$a" "$b" | awk -v pg="$pg" -v n="$N" -v want="$WATCH" "$LINUX_AWK")
 else
-tbl=$(ps -Ao pid=,ppid=,pcpu=,rss=,comm= 2>/dev/null | awk -v n="$N" "$PS_AWK")
+tbl=$(ps -Ao pid=,ppid=,pcpu=,rss=,comm= 2>/dev/null | awk -v n="$N" -v want="$WATCH" "$PS_AWK")
 fi
 echo "$tbl" | while read -r pid anc cpu thr rss comm; do
 [ -n "$pid" ] || continue
 cwd=""
 if [ -r "/proc/$pid/cmdline" ]; then
 cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null)
-cmd=$(tr '\0\t\n' '   ' < "/proc/$pid/cmdline" 2>/dev/null | cut -c1-240)
+cmd=$(tr '\0\t\n' '   ' < "/proc/$pid/cmdline" 2>/dev/null)
 else
-cmd=$(ps -o command= -p "$pid" 2>/dev/null | tr '\t\n' '  ' | cut -c1-240)
+cmd=$(ps -o command= -p "$pid" 2>/dev/null | tr '\t\n' '  ')
 fi
+cmd=${cmd:0:240}
 [ "$anc" = "-" ] && anc=""
 printf 'fleet-proc\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pid" "$anc" "$cpu" "$thr" "$rss" "$comm" "$cwd" "$cmd"
 done
@@ -87,6 +88,8 @@ END {
       used[best] = 1; emit(best)
     }
   }
+  nw = split(want, ws, ",")
+  for (i = 1; i <= nw; i++) if ((ws[i] in cm) && !(ws[i] in used)) { used[ws[i]] = 1; emit(ws[i]) }
 }
 `
 
@@ -123,6 +126,6 @@ func fleetScript() string {
 	return `P=` + remote.ShellQuote(remote.ProbeScript) +
 		"\nLINUX_AWK=" + remote.ShellQuote(awkLinux) +
 		"\nPS_AWK=" + remote.ShellQuote(awkPS) +
-		"\nW=\"$1\"; F=\"$2\"; N=\"$3\"; shift 3\n" +
+		"\nW=\"$1\"; F=\"$2\"; N=\"$3\"; WATCH=\"$4\"; shift 4\n" +
 		`bash -c "$P" heavyq "$W" "$@"` + "\n" + fleetScriptTail
 }

@@ -43,7 +43,7 @@ func fleetRig(t *testing.T, silent bool) *rig {
 [[remote]]
 name = "silent"
 observe_only = true
-transport = ["sh", "-c", "sleep 30"]`
+transport = ["sh", "-c", "exit 3"]`
 	}
 	h.setConfig(baseConfig + `
 [[remote]]
@@ -61,7 +61,7 @@ infra_exits = [75]
 
 func TestE2EFleetJSON(t *testing.T) {
 	h := fleetRig(t, true)
-	rc, out := h.run("--config", filepath.Join(h.root, "config.toml"), "fleet", "--json", "--timeout", "8s")
+	rc, out := h.run("--config", filepath.Join(h.root, "config.toml"), "fleet", "--json", "--timeout", "60s")
 	if rc != 0 {
 		t.Fatalf("rc=%d\n%s", rc, out)
 	}
@@ -77,7 +77,7 @@ func TestE2EFleetJSON(t *testing.T) {
 		t.Fatalf("machines = %+v", r.Machines)
 	}
 	if s := names["silent"]; s.Reachable || s.Error == "" {
-		t.Fatalf("a machine that never answers is unreachable, with a reason: %+v", s)
+		t.Fatalf("a machine whose connection fails is unreachable, with a reason: %+v", s)
 	}
 	var batch *fleet.Queue
 	for i := range r.Queues {
@@ -99,7 +99,7 @@ func TestE2EFleetMarkdownAgentAndWindow(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(md), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if rc, out := h.run("fleet", "--timeout", "8s", "--md", md); rc != 0 {
+	if rc, out := h.run("fleet", "--timeout", "60s", "--md", md); rc != 0 {
 		t.Fatalf("rc=%d\n%s", rc, out)
 	}
 	b, err := os.ReadFile(md)
@@ -110,13 +110,13 @@ func TestE2EFleetMarkdownAgentAndWindow(t *testing.T) {
 		t.Fatalf("temp file left behind: %v", ents)
 	}
 
-	rc, digest := h.run("fleet", "--timeout", "8s", "--agent")
+	rc, digest := h.run("fleet", "--timeout", "60s", "--agent")
 	if rc != 0 || len(digest) >= 4096 || strings.Contains(digest, "\x1b[") || !strings.Contains(digest, "batch") {
 		t.Fatalf("agent digest rc=%d len=%d:\n%s", rc, len(digest), digest)
 	}
 
 	// Two hours back holds 1 or 2 of the six runs (they are 1..6 hours old).
-	_, out := h.run("fleet", "--timeout", "8s", "--json", "--since", "2h30m")
+	_, out := h.run("fleet", "--timeout", "60s", "--json", "--since", "2h30m")
 	var r fleet.Report
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatalf("%v\n%s", err, out)

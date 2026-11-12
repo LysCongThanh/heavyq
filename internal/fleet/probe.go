@@ -26,6 +26,8 @@ type ProbeSpec struct {
 	ForeignSlotDirs []string
 	// Top is how many processes to report by CPU and by memory (default 8).
 	Top int
+	// Pids are processes to report whatever their rank (when they exist).
+	Pids []int
 }
 
 // ForeignSlot is one lock file of a foreign queue's slot directory.
@@ -58,7 +60,15 @@ func ProbeMachine(tr remote.Transport, spec ProbeSpec, timeout time.Duration) (P
 	if top < 1 {
 		top = 8
 	}
-	args := append([]string{work, foreign, strconv.Itoa(top)}, spec.HeavySlots...)
+	watch := "-"
+	if len(spec.Pids) > 0 {
+		ps := make([]string, len(spec.Pids))
+		for i, p := range spec.Pids {
+			ps[i] = strconv.Itoa(p)
+		}
+		watch = strings.Join(ps, ",")
+	}
+	args := append([]string{work, foreign, strconv.Itoa(top), watch}, spec.HeavySlots...)
 	out, err := tr.Output(timeout, fleetScript(), args...)
 	if err != nil {
 		return Probe{}, err
@@ -128,7 +138,7 @@ func parseProcLine(line string) (Proc, bool) {
 		return Proc{}, false
 	}
 	pr := Proc{PID: pid, CPUPct: cpu, Threads: thr, RSSMB: rss / 1024, Comm: path.Base(strings.TrimSpace(f[6])), CWD: f[7],
-		Cmd: cutRunes(redact.Command(strings.TrimSpace(f[8])), maxCmdRunes)}
+		Cmd: cutRunes(redact.Command(strings.ToValidUTF8(strings.TrimSpace(f[8]), "?")), maxCmdRunes)}
 	for _, a := range strings.Split(f[2], ",") {
 		if n, err := strconv.Atoi(a); err == nil {
 			pr.Ancestors = append(pr.Ancestors, n)

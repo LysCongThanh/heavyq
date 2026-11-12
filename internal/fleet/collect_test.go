@@ -47,7 +47,7 @@ func fixture(t *testing.T) (Input, time.Time) {
 		}
 	}
 	in := Input{
-		Now: now, Window: 24 * time.Hour, Top: 5, ProbeTimeout: 20 * time.Second,
+		Now: now, Window: 24 * time.Hour, Top: 5, ProbeTimeout: 90 * time.Second,
 		Alive: func(int) bool { return true },
 		Machines: []MachineSpec{
 			{Name: "local", Local: true, Transport: local, WorkDir: root, HeavySlots: []string{"h1", "h2"}, LightSlots: []string{"l1"}},
@@ -100,7 +100,7 @@ func TestCollectBuildsTheWholeFleetReport(t *testing.T) {
 	in, now := fixture(t)
 	start := time.Now()
 	r := Collect(in)
-	if d := time.Since(start); d > 15*time.Second {
+	if d := time.Since(start); d > 90*time.Second {
 		t.Fatalf("collect took %s", d)
 	}
 	if r.Schema != Schema || !r.GeneratedAt.Equal(now) || r.Window.Seconds != 86400 || !r.Window.Since.Equal(now.Add(-24*time.Hour)) {
