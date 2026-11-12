@@ -54,6 +54,26 @@ cache), `CLAUDE_CONFIG_DIR` (`--scope user` target). Commands run locally get `H
 `HEAVYQ_LANE` and `HEAVYQ_ACTIVE=1` (the hook never rewrites while it is set), plus `HEAVYQ_<POOL>` /
 `HEAVYQ_<POOL>_N` for each value leased with `--needs` ([pools](pools.md)).
 
+## Editing the config while tickets wait
+
+There is no daemon: every waiting ticket's own heavyq decides when it starts. It rereads the config file on every
+poll (`queue.poll`) and, when the bytes changed, schedules with the new file from that poll on. Add a slot or a
+`legacy_lock_files` entry, raise `max_load_ratio` or a RAM budget, and the tickets already waiting can start at once,
+the same as a ticket queued after the edit. The tickets keep their turn order; nothing jumps the queue.
+
+An edit that does not take changes nothing for the tickets already waiting: they keep the last config that loaded,
+and each one prints a single warning ending in `keeping the last good config` (none in agent mode). That is the
+case for a file that does not parse or validate, a file that is gone (never a silent fall back to the defaults,
+which may admit more than the file did), and a file that no longer has a machine the ticket was queued for or a
+pool it needs. Fix the file and the next poll picks it up. A ticket that is already running is not affected.
+
+Each waiting ticket publishes which config it schedules with (a hash of the file). `heavyq status`, `why`, `top`
+and the dashboard read the config themselves, so when a ticket would start under their config but its heavyq
+decides with another one (the edit has not been reread yet, the file does not load, or the ticket was started with
+another `--config`), they say `free under this config; its heavyq waits with another one` instead of promising that
+it starts on the next poll. A ticket from a heavyq older than this behaviour says nothing about its config; it read
+the file once when it started, and status says `its heavyq may wait with an older one`.
+
 ## Editor support: JSON Schemas
 
 Three JSON Schemas (draft 7) describe the files heavyq reads and writes. They are generated from the Go types the

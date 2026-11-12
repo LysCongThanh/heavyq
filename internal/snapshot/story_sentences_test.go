@@ -67,6 +67,12 @@ func TestStorySentences(t *testing.T) {
 		{"paused machine", Snapshot{
 			Waiting: []Waiting{head("web", -1, map[string]string{"local": "paused (heavyq resume to admit again)"})},
 		}, []string{"1 agent waits because local is paused."}},
+		{"free here, but the waiter decides with another config", Snapshot{
+			Waiting: []Waiting{head("web", -1, map[string]string{"local": ReasonOtherConfig})},
+		}, []string{"1 agent waits because local is free, but its heavyq waits with another config."}},
+		{"free here, but the waiter does not say its config", Snapshot{
+			Waiting: []Waiting{head("web", -1, map[string]string{"local": ReasonConfigUnknown})},
+		}, []string{"1 agent waits because local is free, but its heavyq may wait with an older config."}},
 		{"unreachable remote in the reasons", Snapshot{
 			Waiting: []Waiting{head("web", -1, map[string]string{"box": "unreachable"})},
 			Machines: []Machine{local(nil),

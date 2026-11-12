@@ -42,6 +42,9 @@ type Ticket struct {
 	HeadSince time.Time `json:"head_since,omitzero"`
 	// Forced: admitted by the anti-starvation bypass of the resource gate.
 	Forced bool `json:"forced,omitempty"`
+	// Config is the identity of the config its owner schedules with (see
+	// config.Identity); "" from a heavyq that does not say. Written by its owner.
+	Config string `json:"config,omitempty"`
 
 	Name    string `json:"-"` // file name without ".run"
 	Running bool   `json:"-"`

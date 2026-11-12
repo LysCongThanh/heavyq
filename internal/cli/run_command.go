@@ -47,6 +47,12 @@ type run struct {
 	// that line when the command nevertheless exited 0 (see run_suspect_judge.go).
 	scan    *suspectScan
 	suspect string
+	// cfgWatch rereads the config file while the ticket waits (run_config_reload.go);
+	// cfgNote is the last problem with it reported, republish asks the next round to
+	// rewrite the ticket file.
+	cfgWatch  *config.Reloader
+	cfgNote   string
+	republish bool
 }
 
 func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {
@@ -77,8 +83,8 @@ func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {
 		return ExitUsage
 	}
 	r := &run{cfg: cfg, opts: o, pl: pl, q: q, stderr: stderr, t0: time.Now(), start: start,
-		probes: newProbeCache(cfg.Queue.ProbeTimeout.Duration),
-		sigs:   make(chan os.Signal, 4), scan: &suspectScan{}}
+		probes: newProbeCache(cfg.Queue.ProbeTimeout.Duration), cfgWatch: config.NewReloader(cfg),
+		sigs: make(chan os.Signal, 4), scan: &suspectScan{}}
 	r.out = newRunOutput(mode, o.Digest, stderr, r.t0, o.Lane)
 	defer r.out.discardLog()
 	signal.Notify(r.sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
@@ -94,6 +100,7 @@ func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {
 	r.me = &queue.Ticket{
 		Pid: os.Getpid(), Start: start, Lane: o.Lane, Prio: o.Prio, Light: o.Light,
 		Target: pl.target, Candidates: pl.candidates, Since: r.t0, Cmd: queue.TruncateCmd(o.Argv), With: siblingLabels(pl.siblings),
+		Config: cfg.Identity(),
 	}
 	if err := r.preparePools(); err != nil {
 		return usageFail(stderr, mode, err)

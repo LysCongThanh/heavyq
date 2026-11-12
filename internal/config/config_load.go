@@ -39,15 +39,21 @@ func Load(path string, required bool) (*Config, error) {
 	if path == "" {
 		return defaults()
 	}
+	var cfg *Config
 	data, err := os.ReadFile(path)
 	switch {
 	case err == nil:
-		return parse(path, data)
+		cfg, err = parse(path, data)
 	case errors.Is(err, os.ErrNotExist) && !required:
-		return defaults()
+		cfg, err = defaults()
 	default:
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
+	if err != nil {
+		return nil, err
+	}
+	cfg.asked, cfg.required = path, required // what a Reloader watches
+	return cfg, nil
 }
 
 // defaults returns the config used when there is no file.
@@ -78,7 +84,7 @@ func parse(path string, data []byte) (*Config, error) {
 	for _, key := range tomlkeys.Unknown(md) {
 		cfg.Unknown = append(cfg.Unknown, UnknownKey{Key: key.String(), Line: tomlkeys.Line(data, key)})
 	}
-	cfg.Path = path
+	cfg.Path, cfg.sum = path, contentSum(data)
 	if err := cfg.normalize(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

@@ -126,7 +126,7 @@ func waitingSnapshots(cfg *config.Config, qs queue.Snapshot, probes *probeCache,
 				w.Reasons[m] = why
 			}
 			if c != nil {
-				w.Reasons[c.machine] = ""
+				w.Reasons[c.machine] = startReason(cfg, t)
 			}
 		}
 		if head && cfg.GateEnabled() && bypassCanHelp(t, w.Reasons) { // the bypass skips the load check only

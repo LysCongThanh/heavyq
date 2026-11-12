@@ -27,6 +27,7 @@ func (r *run) waitForTurn() (*claim, int) {
 			r.cancelled = true
 			return nil, ExitCancelled
 		}
+		r.reloadConfig()
 		r.probes.refresh(r.cfg, r.me.Candidates)
 		if len(r.pl.siblings) > 0 || !r.pl.refIsHead {
 			r.pl.refreshLocal()
@@ -94,8 +95,8 @@ func (r *run) round(headSince *time.Time) (*claim, int, int, []*queue.Ticket, er
 	} else if headSince.IsZero() {
 		*headSince = time.Now()
 	}
-	if !was.Equal(*headSince) { // publish the anti-starvation clock for status / dash
-		r.me.HeadSince = *headSince
+	if !was.Equal(*headSince) || r.republish { // publish the anti-starvation clock and the config for status / dash
+		r.me.HeadSince, r.republish = *headSince, false
 		_ = r.q.Rewrite(r.me)
 	}
 	var waited time.Duration

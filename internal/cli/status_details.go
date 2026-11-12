@@ -61,6 +61,9 @@ func printHeadReasons(w io.Writer, cfg *config.Config, snap queue.Snapshot, prob
 	fmt.Fprintf(w, "HEAD TICKET %s (p%d, %s) waits because:\n", head.Lane, head.Prio, head.Target)
 	if c != nil {
 		reasons[c.machine] = fmt.Sprintf("nothing blocks it now; it claims %s on its next poll", c.slot)
+		if why := startReason(cfg, head); why != "" {
+			reasons[c.machine] = why
+		}
 	}
 	names := make([]string, 0, len(reasons))
 	for m := range reasons {

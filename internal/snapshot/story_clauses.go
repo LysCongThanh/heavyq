@@ -70,6 +70,10 @@ func causeOf(machine, reason string) []Span {
 		b.em(machine).text(" is unreachable")
 	case strings.Contains(reason, "paused"):
 		b.em(machine).text(" is paused")
+	case reason == ReasonConfigUnknown:
+		b.em(machine).text(" is free, but its heavyq may wait with an older config")
+	case IsConfigReason(reason):
+		b.em(machine).text(" is free, but its heavyq waits with another config")
 	default:
 		b.text(machine + ": " + reason)
 	}

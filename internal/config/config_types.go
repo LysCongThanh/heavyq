@@ -45,6 +45,12 @@ type Config struct {
 	Unknown []UnknownKey `toml:"-"`
 	// Pools are the validated [[pool]] tables, in file order.
 	Pools []pools.Pool `toml:"-"`
+
+	// sum is the hash of the file's bytes ("" for the defaults), see Identity;
+	// asked and required are the path and the flag Load was given (Reloader).
+	sum      string
+	asked    string
+	required bool
 }
 
 // QueueConfig holds queue-wide behaviour.
