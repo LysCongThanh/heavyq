@@ -1,7 +1,6 @@
 package queue
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/LysCongThanh/heavyq/internal/slots"
 )
 
 // Dir is a queue directory.
@@ -41,23 +42,15 @@ func Open(path string) (*Dir, error) {
 }
 
 // Mutex serialises scheduling decisions across all heavyq processes.
-// The returned func releases it.
+// The returned func releases it. A waiter that wakes up on a .mutex a temp
+// cleaner unlinked meanwhile relocks the file at the path (slots.WaitLock),
+// so two rounds never run at once on two different files.
 func (d *Dir) Mutex() (func(), error) {
-	f, err := os.OpenFile(filepath.Join(d.Path, ".mutex"), os.O_RDWR|os.O_CREATE, 0o600)
+	l, err := slots.WaitLock(filepath.Join(d.Path, ".mutex"))
 	if err != nil {
 		return nil, fmt.Errorf("queue mutex: %w", err)
 	}
-	for {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
-		if !errors.Is(err, syscall.EINTR) {
-			break
-		}
-	}
-	if err != nil {
-		f.Close()
-		return nil, fmt.Errorf("queue mutex: %w", err)
-	}
-	return func() { _ = f.Close() }, nil
+	return l.Release, nil
 }
 
 // writeAtomic writes data to name via a temp file + rename.
