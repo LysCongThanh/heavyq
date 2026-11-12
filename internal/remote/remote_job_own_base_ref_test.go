@@ -8,11 +8,12 @@ import (
 	"time"
 )
 
-// Jobs of one repository share its bare repository on the remote, and with it
-// refs/remotes/<base>. A second job with another base commit must not move the
-// base under a job that is still running: it does not run (setup failed) and
-// says why, and the first job keeps seeing the base it was given.
-func TestRemoteJobNeverMovesTheBaseOfARunningJob(t *testing.T) {
+// Jobs of one repository share its bare repository on the remote, but each
+// has a repository of its own and with it refs/remotes/<base>. With the base
+// ref on by default, two runs of one repo meet different bases whenever a fetch
+// lands between them: the second job runs at once with its own base, and the
+// first, still running, keeps seeing the base it was given.
+func TestRemoteJobsOfOneRepoRunSideBySideEachWithItsOwnBase(t *testing.T) {
 	src := t.TempDir()
 	repo, x := newRepo(t, src, "app", "f", "x")
 	if err := os.WriteFile(filepath.Join(repo, "f"), []byte("y"), 0o644); err != nil {
@@ -50,8 +51,8 @@ func TestRemoteJobNeverMovesTheBaseOfARunningJob(t *testing.T) {
 	if rcA := a.Wait(); rcA != 0 || strings.Count(aOut.String(), x) != 2 {
 		t.Fatalf("job a's base moved under it (rc=%d):\n%s\n%s\njob b: rc=%d %s %s", rcA, aOut.String(), aErr.String(), rc, out, errs)
 	}
-	if rc != ExitSetupFailed || !strings.Contains(errs, "origin/main") {
-		t.Fatalf("job b: rc=%d\n%s\n%s", rc, out, errs)
+	if rc != 0 || strings.TrimSpace(out) != y {
+		t.Fatalf("job b did not run with its own base %s: rc=%d\n%s\n%s", y[:12], rc, out, errs)
 	}
 	assertNoWorktrees(t, m)
 }

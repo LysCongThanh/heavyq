@@ -78,32 +78,18 @@ kill_group() { # TERM the command's process group, then KILL after 2 s
   for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$g" 2> /dev/null || return 0; sleep 0.2; done
   kill -KILL -- "-$g" 2> /dev/null || true
 }
-other_job_running() { # another job of this repo, alive (its job dir ends in -<pid of its script>.d)
-  local d p
-  for d in "$W"/wt/"$REPO"-*.d; do
-    [[ "$d" != "$JOB" && -d "$d" ]] || continue
-    p="${d%.d}"; p="${p##*-}"
-    [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2> /dev/null && return 0
-  done
-  return 1
-}
 CHILD=""; WATCH=""
 cleanup() {
   trap '' TERM HUP INT
   if [[ -n "$WATCH" ]]; then pkill -P "$WATCH" 2> /dev/null; kill "$WATCH" 2> /dev/null; fi
   [[ -z "$CHILD" ]] || kill_group "$CHILD"
-  git -C "$BARE" worktree remove --force "$WT" > /dev/null 2>&1
   local i
   for i in "${!SIB_NAMES[@]}"; do
     git -C "$W/git/${SIB_NAMES[$i]}.git" worktree remove --force "$JOB/${SIB_NAMES[$i]}" > /dev/null 2>&1
     git -C "$W/git/${SIB_NAMES[$i]}.git" worktree prune > /dev/null 2>&1
   done
   [[ "$JOB" == "$W"/wt/"$REPO"-*.d && -d "$JOB" ]] && rm -rf -- "$JOB"
-  git -C "$BARE" worktree prune > /dev/null 2>&1
-  # the base ref is shared by jobs of the same repo: drop it only when no other worktree uses it
-  if [[ -n "$BASE_REF" && "$(git -C "$BARE" worktree list 2> /dev/null | wc -l)" -le 1 ]]; then
-    git -C "$BARE" update-ref -d "refs/remotes/$BASE_REF" "$BASE_SHA" > /dev/null 2>&1
-  fi
+  git -C "$BARE" worktree prune > /dev/null 2>&1 # worktrees of jobs run by an earlier heavyq
   return 0
 }
 trap cleanup EXIT; trap 'exit 143' TERM; trap 'exit 129' HUP; trap 'exit 130' INT
@@ -119,16 +105,16 @@ exec < /dev/null
 [[ -d "$BARE" ]] || fail "no bare repo $BARE (push first)"
 git -C "$BARE" cat-file -e "$SHA^{commit}" 2> /dev/null || fail "commit $SHA not in $BARE"
 mkdir -p "$JOB" || fail "cannot create $JOB"
-git -C "$BARE" worktree add --detach -q "$WT" "$SHA" 9>&- || fail "cannot create worktree"
+# The job's own repository, borrowing the objects of the bare one (alternates), not a worktree of it: refs
+# would be shared by every job of this repo, and a job's base ref must never move under it while another job
+# of the same repo, given another base (a fetch landed in between), starts. No template and hooksPath
+# /dev/null: no hook of this machine runs in it (init.templateDir, a global core.hooksPath).
+_obj="$(cd "$BARE/objects" 2> /dev/null && pwd -P)" || fail "cannot read $BARE"
+git -c core.hooksPath=/dev/null -c init.defaultBranch=job init -q --template= "$WT" > /dev/null 2>&1 9>&- || fail "cannot create the job's repository"
+git -C "$WT" config core.hooksPath /dev/null && printf '%s\n' "$_obj" > "$WT/.git/objects/info/alternates" || fail "cannot set up the job's repository"
+git -C "$WT" -c advice.detachedHead=false checkout -q --detach "$SHA" 9>&- || fail "cannot check out $SHA"
 if [[ -n "$BASE_REF" ]]; then
-  # The ref lives in the bare repository every job of this repo shares: never move it under a running job.
-  if ! git -C "$BARE" update-ref "refs/remotes/$BASE_REF" "$BASE_SHA" "" 2> /dev/null; then
-    _cur="$(git -C "$BARE" rev-parse -q --verify "refs/remotes/$BASE_REF" 2> /dev/null)"
-    if [[ "$_cur" != "$BASE_SHA" ]]; then
-      other_job_running && fail "base ref $BASE_REF is at ${_cur:0:12} for another job of $REPO still running; retry when it ends"
-      git -C "$BARE" update-ref "refs/remotes/$BASE_REF" "$BASE_SHA" "$_cur" || fail "cannot create base ref $BASE_REF"
-    fi
-  fi
+  git -C "$WT" update-ref "refs/remotes/$BASE_REF" "$BASE_SHA" || fail "cannot create base ref $BASE_REF"
 fi
 for i in "${!SIB_NAMES[@]}"; do
   SB="$W/git/${SIB_NAMES[$i]}.git"

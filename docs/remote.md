@@ -53,7 +53,7 @@ What a remote run sees, and what it doesn't:
   never runs, whatever it prints or checks. The bare repo on the remote gets `core.hooksPath=/dev/null` in its
   own config each time a commit is shipped, so hooks of the remote machine (a global `core.hooksPath`, a
   `init.templateDir` that carries hooks) do not run in it either: not on the receiving side of the push, not in
-  the `git worktree add` of the job. A hook that declines or prints can therefore neither fail a ship (exit
+  the checkout of the job. A hook that declines or prints can therefore neither fail a ship (exit
   77) nor add lines to a run's output.
 - **The base ref travels too.** A command that diffs against `origin/main` (`git diff origin/main...`, a lint of
   the changed files) needs that ref, and a remote worktree has no remote called origin. So unless you say
