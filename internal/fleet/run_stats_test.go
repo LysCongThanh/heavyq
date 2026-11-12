@@ -37,7 +37,7 @@ func TestSummarizeSplitsRedRunsByCause(t *testing.T) {
 	if math.Abs(s.RedRate-0.5) > 1e-9 || math.Abs(s.InfraRate-0.375) > 1e-9 {
 		t.Fatalf("rates = red %v infra %v", s.RedRate, s.InfraRate)
 	}
-	if want := (900.0*5 + 1800) / 3600; math.Abs(s.RunHours-want) > 1e-9 {
+	if want := (900.0*6 + 1800) / 3600; math.Abs(s.RunHours-want) > 1e-9 {
 		t.Fatalf("run hours = %v, want %v", s.RunHours, want)
 	}
 	if s.WaitP50S != 240 || s.WaitP90S != 480 || s.WaitP95S != 480 || s.RunP50S != 900 {

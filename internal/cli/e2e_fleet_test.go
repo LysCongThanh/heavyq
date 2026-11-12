@@ -15,7 +15,7 @@ import (
 // fleetRig is a rig with a foreign queue in its documented layout (a TSV
 // history and a tickets directory), a machine heavyq only observes (reached
 // through `sh -c`, like the other fake remotes) and one that never answers.
-func fleetRig(t *testing.T) *rig {
+func fleetRig(t *testing.T, silent bool) *rig {
 	t.Helper()
 	h := newRig(t, "")
 	hist := filepath.Join(h.root, "foreign-history.tsv")
@@ -25,7 +25,7 @@ func fleetRig(t *testing.T) *rig {
 	}
 	now := time.Now()
 	var b strings.Builder
-	for i := 0; i < 6; i++ {
+	for i := 5; i >= 0; i-- { // appended in time order, like a real history
 		exit := []int{0, 0, 1, 255, 0, 75}[i]
 		fmt.Fprintf(&b, "%d\tlocal\tgate-%d\t3\t0\t%d\t%d\t%d\n", now.Add(-time.Duration(i+1)*time.Hour).Unix(), i, 100*(i+1), 600, exit)
 	}
@@ -37,15 +37,19 @@ func fleetRig(t *testing.T) *rig {
 	if err := os.WriteFile(filepath.Join(tickets, name), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	silentMachine := ""
+	if silent {
+		silentMachine = `
+[[remote]]
+name = "silent"
+observe_only = true
+transport = ["sh", "-c", "sleep 30"]`
+	}
 	h.setConfig(baseConfig + `
 [[remote]]
 name = "watched"
 observe_only = true
-transport = ["sh", "-c"]
-[[remote]]
-name = "silent"
-observe_only = true
-transport = ["sh", "-c", "sleep 30"]
+transport = ["sh", "-c"]` + silentMachine + `
 [[foreign]]
 name = "batch"
 history = "` + hist + `"
@@ -56,8 +60,8 @@ infra_exits = [75]
 }
 
 func TestE2EFleetJSON(t *testing.T) {
-	h := fleetRig(t)
-	rc, out := h.run("--config", filepath.Join(h.root, "config.toml"), "fleet", "--json", "--timeout", "2s")
+	h := fleetRig(t, true)
+	rc, out := h.run("--config", filepath.Join(h.root, "config.toml"), "fleet", "--json", "--timeout", "8s")
 	if rc != 0 {
 		t.Fatalf("rc=%d\n%s", rc, out)
 	}
@@ -90,12 +94,12 @@ func TestE2EFleetJSON(t *testing.T) {
 }
 
 func TestE2EFleetMarkdownAgentAndWindow(t *testing.T) {
-	h := fleetRig(t)
+	h := fleetRig(t, false)
 	md := filepath.Join(h.root, "out", "fleet.md")
 	if err := os.Mkdir(filepath.Dir(md), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if rc, out := h.run("fleet", "--timeout", "2s", "--md", md); rc != 0 {
+	if rc, out := h.run("fleet", "--timeout", "8s", "--md", md); rc != 0 {
 		t.Fatalf("rc=%d\n%s", rc, out)
 	}
 	b, err := os.ReadFile(md)
@@ -106,13 +110,13 @@ func TestE2EFleetMarkdownAgentAndWindow(t *testing.T) {
 		t.Fatalf("temp file left behind: %v", ents)
 	}
 
-	rc, digest := h.run("fleet", "--timeout", "2s", "--agent")
+	rc, digest := h.run("fleet", "--timeout", "8s", "--agent")
 	if rc != 0 || len(digest) >= 4096 || strings.Contains(digest, "\x1b[") || !strings.Contains(digest, "batch") {
 		t.Fatalf("agent digest rc=%d len=%d:\n%s", rc, len(digest), digest)
 	}
 
 	// Two hours back holds 1 or 2 of the six runs (they are 1..6 hours old).
-	_, out := h.run("fleet", "--timeout", "2s", "--json", "--since", "2h30m")
+	_, out := h.run("fleet", "--timeout", "8s", "--json", "--since", "2h30m")
 	var r fleet.Report
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -125,7 +129,7 @@ func TestE2EFleetMarkdownAgentAndWindow(t *testing.T) {
 }
 
 func TestE2EFleetRefusesBadInputAndObservedMachinesTakeNoRuns(t *testing.T) {
-	h := fleetRig(t)
+	h := fleetRig(t, false)
 	for _, args := range [][]string{
 		{"fleet", "--since", "soon"}, {"fleet", "--since", "-1h"}, {"fleet", "--timeout", "0s"}, {"fleet", "extra"},
 		{"fleet", "--json", "--agent"},

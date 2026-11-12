@@ -117,7 +117,7 @@ func TestProbeMachineSeesARealBurnerAndRealSlots(t *testing.T) {
 	}
 	time.Sleep(300 * time.Millisecond) // let the burner own a CPU
 
-	p, err := ProbeMachine(local, ProbeSpec{WorkDir: work, HeavySlots: []string{"h1", "h2"}, ForeignSlotDir: slotsDir, Top: 60}, 20*time.Second)
+	p, err := ProbeMachine(local, ProbeSpec{WorkDir: work, HeavySlots: []string{"h1", "h2"}, ForeignSlotDirs: []string{slotsDir}, Top: 60}, 20*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

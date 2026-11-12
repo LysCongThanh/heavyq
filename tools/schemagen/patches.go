@@ -108,7 +108,32 @@ func patchUserConfig(root *jsonschema.Schema) {
 	needGH.Items.Pattern = config.SafeName.String()
 	machine := def(root, "MachineConfig")
 	prop(machine, "name").Pattern = config.SafeName.String()
+	patchForeign(root)
 	patchPoolSpec(root)
+}
+
+// patchForeign refines [[foreign]], the other queues `heavyq fleet` reads.
+func patchForeign(root *jsonschema.Schema) {
+	f := def(root, "ForeignConfig")
+	f.Description = "Another queue that runs work on the same machines. `heavyq fleet` reads its history, live tickets and slot locks and never writes to them."
+	f.Required = []string{"name", "history"}
+	prop(f, "name").Pattern = config.SafeName.String()
+	format := prop(f, "format")
+	format.Enum = []any{"tsv"}
+	format.Default = "tsv"
+	cols := prop(f, "columns")
+	cols.MinItems = u64(3)
+	cols.Items.Enum = nil
+	for _, c := range config.ForeignColumns {
+		cols.Items.Enum = append(cols.Items.Enum, c)
+	}
+	cols.Default = config.DefaultForeignColumns
+	infra := prop(f, "infra_exits").Items
+	infra.Minimum = json.Number("1")
+	infra.Maximum = json.Number("255")
+	prop(f, "history").Pattern = `^/`
+	prop(f, "tickets_dir").Pattern = `^/`
+	prop(f, "slot_dir").Pattern = `^/[A-Za-z0-9_./{}-]+$`
 }
 
 // patchPoolSpec refines [[pool]], shared by heavyq.toml and the user config.

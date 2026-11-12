@@ -56,6 +56,14 @@ type ProbeResult struct {
 	Busy    map[string]bool
 }
 
+// ProbeScript is the measuring script, for callers (`heavyq fleet`) that run
+// it inside a longer one so a machine is reached once. Args: <work_dir> <slot
+// names...>; ParseProbe reads its output.
+const ProbeScript = probeScript
+
+// ParseProbe reads the output of ProbeScript (other lines are ignored).
+func ParseProbe(out string) (ProbeResult, error) { return parseProbe(out) }
+
 // Probe measures a remote machine. An error means unreachable.
 func Probe(m config.MachineConfig, timeout time.Duration) (ProbeResult, error) {
 	args := append([]string{m.WorkDir}, SlotNames(m, false)...)

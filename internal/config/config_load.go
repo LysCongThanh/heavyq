@@ -123,16 +123,33 @@ func (c *Config) normalize() error {
 	if c.Pools, err = pools.Build(c.PoolSpecs); err != nil {
 		return err
 	}
+	if c.Local.ObserveOnly {
+		return errors.New("[local]: observe_only is for a [[remote]]")
+	}
 	seen := map[string]bool{LocalName: true}
+	var runnable []MachineConfig
 	for i := range c.Remotes {
-		r := &c.Remotes[i]
+		r := c.Remotes[i]
 		if !SafeName.MatchString(r.Name) || seen[r.Name] {
 			return fmt.Errorf("[[remote]] #%d: name %q must be unique, not %q, and match %s", i+1, r.Name, LocalName, SafeName)
 		}
 		seen[r.Name] = true
-		if err := r.normalizeRemote(); err != nil {
+		normalize := r.normalizeRemote
+		if r.ObserveOnly {
+			normalize = r.normalizeObserved
+		}
+		if err := normalize(); err != nil {
 			return fmt.Errorf("remote %q: %w", r.Name, err)
 		}
+		if r.ObserveOnly {
+			c.Observed = append(c.Observed, r) // probed by `heavyq fleet`, never a run target
+		} else {
+			runnable = append(runnable, r)
+		}
+	}
+	c.Remotes = runnable
+	if err := c.normalizeForeign(); err != nil {
+		return err
 	}
 	if err := c.Run.normalize(); err != nil {
 		return err
@@ -170,6 +187,29 @@ func (m *MachineConfig) normalizeCommon() error {
 	return nil
 }
 
+// checkWorkDir refuses a work_dir that is unsafe inside a remote shell command.
+func (m *MachineConfig) checkWorkDir() error {
+	if strings.ContainsAny(m.WorkDir, "'\"`$\\\n ") || strings.Contains(m.WorkDir, "..") {
+		return fmt.Errorf("work_dir %q contains unsafe characters", m.WorkDir)
+	}
+	return nil
+}
+
+// fillTransport builds the ssh transport of an alias; a custom one is kept.
+func (m *MachineConfig) fillTransport() error {
+	if len(m.Transport) > 0 {
+		return nil
+	}
+	if m.SSH == "" {
+		return errors.New("set ssh (an ssh alias) or transport")
+	}
+	if !sshAliasPattern.MatchString(m.SSH) {
+		return fmt.Errorf("ssh %q must be a plain host alias (put options in ~/.ssh/config)", m.SSH)
+	}
+	m.Transport = []string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.SSH}
+	return nil
+}
+
 func (m *MachineConfig) normalizeRemote() error {
 	if m.HeavySlots == 0 && m.LightSlots == 0 {
 		m.HeavySlots = 2
@@ -183,20 +223,14 @@ func (m *MachineConfig) normalizeRemote() error {
 	if m.WorkDir == "" {
 		m.WorkDir = defaultRemoteWorkDir
 	}
-	if strings.ContainsAny(m.WorkDir, "'\"`$\\\n ") || strings.Contains(m.WorkDir, "..") {
-		return fmt.Errorf("work_dir %q contains unsafe characters", m.WorkDir)
+	if err := m.checkWorkDir(); err != nil {
+		return err
 	}
 	if err := validateEnvPath(m.EnvPath); err != nil {
 		return err
 	}
-	if len(m.Transport) == 0 {
-		if m.SSH == "" {
-			return errors.New("set ssh (an ssh alias) or transport")
-		}
-		if !sshAliasPattern.MatchString(m.SSH) {
-			return fmt.Errorf("ssh %q must be a plain host alias (put options in ~/.ssh/config)", m.SSH)
-		}
-		m.Transport = []string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", m.SSH}
+	if err := m.fillTransport(); err != nil {
+		return err
 	}
 	if m.GitURL == "" {
 		if m.SSH == "" {

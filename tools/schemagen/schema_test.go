@@ -10,6 +10,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/LysCongThanh/heavyq/internal/fleet"
 	"github.com/LysCongThanh/heavyq/internal/snapshot"
 )
 
@@ -129,18 +130,23 @@ func TestSchemasRefuseWhatHeavyqRefuses(t *testing.T) {
 		}
 	}
 	for name, doc := range map[string]string{
-		"full": "[queue]\npoll = \"5s\"\nresource_gate = false\n[local]\nheavy_slots = 4\n[[remote]]\nname = \"box\"\nssh = \"box\"\n[hook]\npermission = \"allow\"\n[[hook.rule]]\nmatch = [\"bun test\"]\n[cache]\nttl = \"1h30m\"\n",
+		"foreign queue": "[[foreign]]\nname = \"batch\"\nhistory = \"/var/h.tsv\"\ncolumns = [\"end_epoch\", \"_\", \"run_s\", \"exit\"]\ninfra_exits = [75]\nslot_dir = \"/var/slots/{machine}\"\n[[remote]]\nname = \"w\"\nssh = \"w\"\nobserve_only = true\n",
+		"full":          "[queue]\npoll = \"5s\"\nresource_gate = false\n[local]\nheavy_slots = 4\n[[remote]]\nname = \"box\"\nssh = \"box\"\n[hook]\npermission = \"allow\"\n[[hook.rule]]\nmatch = [\"bun test\"]\n[cache]\nttl = \"1h30m\"\n",
 	} {
 		if err := cfg.Validate(tomlDoc(t, doc)); err != nil {
 			t.Errorf("config %q should be valid: %v", name, err)
 		}
 	}
 	for name, doc := range map[string]string{
-		"duration without unit": "[queue]\npoll = \"5\"\n",
-		"unknown section":       "[queu]\npoll = \"5s\"\n",
-		"unknown key":           "[queue]\npol = \"5s\"\n",
-		"bad permission":        "[hook]\npermission = \"yes\"\n",
-		"rule without match":    "[[hook.rule]]\nlane = \"x\"\n",
+		"duration without unit":  "[queue]\npoll = \"5\"\n",
+		"foreign unknown column": "[[foreign]]\nname = \"b\"\nhistory = \"/h\"\ncolumns = [\"end_epoch\", \"run_s\", \"exit\", \"colour\"]\n",
+		"foreign relative path":  "[[foreign]]\nname = \"b\"\nhistory = \"h.tsv\"\n",
+		"foreign infra zero":     "[[foreign]]\nname = \"b\"\nhistory = \"/h\"\ninfra_exits = [0]\n",
+		"foreign without name":   "[[foreign]]\nhistory = \"/h\"\n",
+		"unknown section":        "[queu]\npoll = \"5s\"\n",
+		"unknown key":            "[queue]\npol = \"5s\"\n",
+		"bad permission":         "[hook]\npermission = \"yes\"\n",
+		"rule without match":     "[[hook.rule]]\nlane = \"x\"\n",
 	} {
 		if err := cfg.Validate(tomlDoc(t, doc)); err == nil {
 			t.Errorf("config %q should be refused", name)
@@ -171,5 +177,31 @@ func TestStatusSchemaAcceptsASnapshot(t *testing.T) {
 	delete(doc.(map[string]any), "machines")
 	if err := schema.Validate(doc); err == nil {
 		t.Error("a snapshot without machines should be refused")
+	}
+}
+
+// A fleet report as heavyq prints it satisfies fleet.schema.json, and a reader can ignore added fields.
+func TestFleetSchemaAcceptsAReport(t *testing.T) {
+	inRepoRoot(t)
+	r := fleet.Report{
+		Schema: fleet.Schema,
+		Machines: []fleet.Machine{
+			{Name: "local", Role: "local", Reachable: true, Cores: 8, Top: []fleet.Proc{{PID: 1, Comm: "go"}}, Slots: fleet.Slots{BusyBy: map[string]int{}}, Cap: &fleet.Cap{Workers: 2, Reason: "r"}},
+			{Name: "gone", Role: "observe_only", Error: "timed out", Top: []fleet.Proc{}, Slots: fleet.Slots{BusyBy: map[string]int{}}},
+		},
+		Queues: []fleet.Queue{{Name: "heavyq", Kind: "heavyq", ByMachine: []fleet.MachineStats{}, Running: []fleet.Live{}, Waiting: []fleet.Live{}, LongestWaits: []fleet.Live{}}},
+	}
+	doc := viaJSON(t, r)
+	schema := compile(t, "fleet.schema.json")
+	if err := schema.Validate(doc); err != nil {
+		t.Fatalf("report rejected: %v", err)
+	}
+	doc.(map[string]any)["added_later"] = true
+	if err := schema.Validate(doc); err != nil {
+		t.Errorf("an added field must be ignored: %v", err)
+	}
+	delete(doc.(map[string]any), "queues")
+	if err := schema.Validate(doc); err == nil {
+		t.Error("a report without queues should be refused")
 	}
 }

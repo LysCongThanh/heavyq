@@ -17,6 +17,9 @@ npm ci --no-audit --no-fund && { cp -al node_modules "$c.$$" && mv -T "$c.$$" "$
 '''
 ```
 
+A machine you only want to **watch** (load, RAM and top processes in `heavyq fleet`) takes `observe_only = true`
+instead of slots: heavyq never runs anything there. See [fleet](fleet.md#machines-heavyq-only-watches).
+
 Then:
 
 ```bash

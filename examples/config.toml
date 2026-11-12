@@ -96,3 +96,18 @@ max_size_mb = 512        # oldest entries are evicted beyond this
 max_entry_mb = 64        # larger outputs are not stored
 cache_failures = false   # true = also replay non-zero exits to later runs
 env = []                 # variables whose values are part of the key, e.g. ["CI", "NODE_ENV"]
+
+# `heavyq fleet` (docs/fleet.md): observe machines heavyq never runs on, and other queues it only reads.
+[[remote]]
+name = "watched"
+ssh = "watched"
+observe_only = true      # probed for load, RAM and top processes; never a --remote target, no slots
+
+[[foreign]]
+name = "batch"
+history = "/var/lib/batch/history.tsv"       # one TSV line per finished run, no header
+format = "tsv"
+columns = ["end_epoch", "machine", "lane", "prio", "light", "wait_s", "run_s", "exit"]   # "_" skips a column
+tickets_dir = "/var/lib/batch/queue"         # <prio>-<20-digit ns>-<pid>-<lane>, ".run" while running
+infra_exits = [75]                           # exit codes that mean infrastructure; 127, 137, 255 always do
+slot_dir = "/var/lib/batch/slots/{machine}"  # *.lock files; {machine} = the machine name

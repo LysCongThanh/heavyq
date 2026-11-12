@@ -1,0 +1,427 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/LysCongThanh/heavyq/main/schema/fleet.schema.json",
+  "definitions": {
+    "Cap": {
+      "properties": {
+        "workers": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "workers",
+        "reason"
+      ],
+      "description": "Cap is a suggested cap on the workers one slot's command should start (test runners, compilers: --maxWorkers, -j, GOMAXPROCS)."
+    },
+    "Live": {
+      "properties": {
+        "lane": {
+          "type": "string"
+        },
+        "prio": {
+          "type": "integer"
+        },
+        "machine": {
+          "type": "string",
+          "description": "Machine and Slot are known for a heavyq ticket that runs; \"\" for a foreign one."
+        },
+        "slot": {
+          "type": "string"
+        },
+        "age_s": {
+          "type": "number",
+          "description": "AgeS is how long it has run (running) or waited (waiting)."
+        }
+      },
+      "type": "object",
+      "required": [
+        "lane",
+        "prio",
+        "age_s"
+      ],
+      "description": "Live is a running or waiting ticket."
+    },
+    "Machine": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "description": "Role is \"local\", \"remote\" (heavyq may run there) or \"observe_only\"."
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string",
+          "description": "Error says why an unreachable machine is (ssh failed, timed out, ...)."
+        },
+        "cores": {
+          "type": "integer"
+        },
+        "load1": {
+          "type": "number"
+        },
+        "load_ratio": {
+          "type": "number",
+          "description": "load1 / cores"
+        },
+        "free_mb": {
+          "type": "integer"
+        },
+        "total_mb": {
+          "type": "integer"
+        },
+        "pressure": {
+          "$ref": "#/definitions/Pressure",
+          "description": "Pressure is the Linux pressure stall information (avg10, \"some\"); nil when the machine has none."
+        },
+        "overload": {
+          "type": "boolean",
+          "description": "Overload is true when the documented rule (docs/fleet.md) trips; the reasons say which part."
+        },
+        "overload_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "top": {
+          "items": {
+            "$ref": "#/definitions/Proc"
+          },
+          "type": "array",
+          "description": "Top are the largest consumers by CPU or memory, command lines redacted."
+        },
+        "outside_cpu_pct": {
+          "type": "number",
+          "description": "OutsideCPUPct and OutsideRSSMB add up the Top processes that belong to no queue ticket."
+        },
+        "outside_rss_mb": {
+          "type": "integer"
+        },
+        "slots": {
+          "$ref": "#/definitions/Slots"
+        },
+        "cap": {
+          "$ref": "#/definitions/Cap",
+          "description": "Cap is the suggested number of workers per heavy slot; nil when the machine is unreachable."
+        }
+      },
+      "type": "object",
+      "required": [
+        "name",
+        "role",
+        "reachable",
+        "cores",
+        "load1",
+        "load_ratio",
+        "free_mb",
+        "overload",
+        "top",
+        "outside_cpu_pct",
+        "outside_rss_mb",
+        "slots"
+      ],
+      "description": "Machine is one machine as probed."
+    },
+    "MachineStats": {
+      "properties": {
+        "machine": {
+          "type": "string"
+        },
+        "stats": {
+          "$ref": "#/definitions/Stats"
+        }
+      },
+      "type": "object",
+      "required": [
+        "machine",
+        "stats"
+      ],
+      "description": "MachineStats is Stats of one machine of a queue."
+    },
+    "Pressure": {
+      "properties": {
+        "cpu": {
+          "type": "number"
+        },
+        "memory": {
+          "type": "number"
+        },
+        "io": {
+          "type": "number"
+        }
+      },
+      "type": "object",
+      "required": [
+        "cpu",
+        "memory",
+        "io"
+      ],
+      "description": "Pressure is /proc/pressure avg10 of the \"some\" line, in percent."
+    },
+    "Proc": {
+      "properties": {
+        "pid": {
+          "type": "integer"
+        },
+        "comm": {
+          "type": "string"
+        },
+        "cmd": {
+          "type": "string",
+          "description": "redacted, cut"
+        },
+        "threads": {
+          "type": "integer"
+        },
+        "cpu_pct": {
+          "type": "number"
+        },
+        "rss_mb": {
+          "type": "integer"
+        },
+        "queue": {
+          "type": "string",
+          "description": "the queue whose ticket owns it; \"\" = outside every queue"
+        },
+        "lane": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "pid",
+        "comm",
+        "threads",
+        "cpu_pct",
+        "rss_mb"
+      ],
+      "description": "Proc is one process of a machine's top list."
+    },
+    "Queue": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Kind is \"heavyq\" or \"foreign\"."
+        },
+        "error": {
+          "type": "string",
+          "description": "Error says what could not be read (the other fields are then partial)."
+        },
+        "stats": {
+          "$ref": "#/definitions/Stats"
+        },
+        "by_machine": {
+          "items": {
+            "$ref": "#/definitions/MachineStats"
+          },
+          "type": "array",
+          "description": "ByMachine are the same statistics per machine, busiest first."
+        },
+        "running": {
+          "items": {
+            "$ref": "#/definitions/Live"
+          },
+          "type": "array"
+        },
+        "waiting": {
+          "items": {
+            "$ref": "#/definitions/Live"
+          },
+          "type": "array"
+        },
+        "longest_waits": {
+          "items": {
+            "$ref": "#/definitions/Live"
+          },
+          "type": "array",
+          "description": "LongestWaits are the waiting tickets that have waited longest, longest first (at most 5)."
+        },
+        "stale": {
+          "type": "integer",
+          "description": "Stale counts live-ticket files whose process is gone (not shown above)."
+        }
+      },
+      "type": "object",
+      "required": [
+        "name",
+        "kind",
+        "stats",
+        "by_machine",
+        "running",
+        "waiting",
+        "longest_waits"
+      ],
+      "description": "Queue is one queue: its statistics over the window and its live tickets."
+    },
+    "Slots": {
+      "properties": {
+        "heavy": {
+          "type": "integer",
+          "description": "Heavy and Light are heavyq's own slots (0 on an observe_only machine)."
+        },
+        "light": {
+          "type": "integer"
+        },
+        "foreign_heavy": {
+          "type": "integer",
+          "description": "ForeignHeavy and ForeignLight are the lock files of the foreign queues' slot_dir."
+        },
+        "foreign_light": {
+          "type": "integer"
+        },
+        "busy_by": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object",
+          "description": "BusyBy counts the held slots by owner: \"heavyq\" or the name of a foreign queue."
+        }
+      },
+      "type": "object",
+      "required": [
+        "heavy",
+        "light",
+        "foreign_heavy",
+        "foreign_light",
+        "busy_by"
+      ],
+      "description": "Slots counts the slots of a machine and who holds the busy ones."
+    },
+    "Stats": {
+      "properties": {
+        "runs": {
+          "type": "integer"
+        },
+        "run_hours": {
+          "type": "number"
+        },
+        "wait_p50_s": {
+          "type": "number"
+        },
+        "wait_p90_s": {
+          "type": "number"
+        },
+        "wait_p95_s": {
+          "type": "number"
+        },
+        "run_p50_s": {
+          "type": "number"
+        },
+        "per_hour": {
+          "type": "number",
+          "description": "PerHour is runs per hour of the window."
+        },
+        "red": {
+          "type": "integer",
+          "description": "Red are the runs that exited non-zero; Infra of them blame infrastructure\n(ssh drop 255, killed 137, not found 127, the queue's infra_exits), Code the rest."
+        },
+        "infra": {
+          "type": "integer"
+        },
+        "code": {
+          "type": "integer"
+        },
+        "red_rate": {
+          "type": "number"
+        },
+        "infra_rate": {
+          "type": "number"
+        },
+        "code_rate": {
+          "type": "number"
+        }
+      },
+      "type": "object",
+      "required": [
+        "runs",
+        "run_hours",
+        "wait_p50_s",
+        "wait_p90_s",
+        "wait_p95_s",
+        "run_p50_s",
+        "per_hour",
+        "red",
+        "infra",
+        "code",
+        "red_rate",
+        "infra_rate",
+        "code_rate"
+      ],
+      "description": "Stats summarises the finished runs of a window."
+    },
+    "Window": {
+      "properties": {
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "until": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "seconds": {
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "required": [
+        "since",
+        "until",
+        "seconds"
+      ],
+      "description": "Window is the period of the statistics."
+    }
+  },
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "description": "Schema is the version of this format."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "GeneratedAt is when the report was taken."
+    },
+    "window": {
+      "$ref": "#/definitions/Window",
+      "description": "Window is the period the per-queue statistics cover."
+    },
+    "machines": {
+      "items": {
+        "$ref": "#/definitions/Machine"
+      },
+      "type": "array",
+      "description": "Machines are the local machine, every [[remote]] (observe_only or not)."
+    },
+    "queues": {
+      "items": {
+        "$ref": "#/definitions/Queue"
+      },
+      "type": "array",
+      "description": "Queues are heavyq's own queue (named \"heavyq\") and every [[foreign]] one."
+    }
+  },
+  "type": "object",
+  "required": [
+    "schema",
+    "generated_at",
+    "window",
+    "machines",
+    "queues"
+  ],
+  "title": "heavyq fleet --json",
+  "description": "The output of `heavyq fleet --json` (schema 1). Fields may be added within schema 1; readers should ignore unknown ones."
+}
+

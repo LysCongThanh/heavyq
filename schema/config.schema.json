@@ -33,6 +33,83 @@
       "type": "object",
       "description": "CacheConfig is the [cache] section for --cache result reuse."
     },
+    "ForeignConfig": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "description": "Name labels the queue in reports: unique, not \"heavyq\", a safe name."
+        },
+        "history": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "History is the absolute path of the file with one line per finished run."
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "tsv"
+          ],
+          "description": "Format of the history. Only \"tsv\" (tab separated, no header) exists.",
+          "default": "tsv"
+        },
+        "columns": {
+          "items": {
+            "type": "string",
+            "enum": [
+              "end_epoch",
+              "machine",
+              "lane",
+              "prio",
+              "light",
+              "wait_s",
+              "run_s",
+              "exit",
+              "_"
+            ]
+          },
+          "type": "array",
+          "minItems": 3,
+          "description": "Columns names the history columns in order (default\nend_epoch, machine, lane, prio, light, wait_s, run_s, exit). end_epoch,\nrun_s and exit are required; \"_\" skips a column; any other name is refused.",
+          "default": [
+            "end_epoch",
+            "machine",
+            "lane",
+            "prio",
+            "light",
+            "wait_s",
+            "run_s",
+            "exit"
+          ]
+        },
+        "tickets_dir": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "TicketsDir is the absolute path of the directory of live tickets, files named\n\"\u003cprio\u003e-\u003c20-digit unix nanoseconds\u003e-\u003cpid\u003e-\u003clane\u003e\", with the suffix \".run\"\nwhile the ticket runs. Empty: the queue's live tickets are not shown."
+        },
+        "infra_exits": {
+          "items": {
+            "type": "integer",
+            "maximum": 255,
+            "minimum": 1
+          },
+          "type": "array",
+          "description": "InfraExits are exit codes that mean infrastructure, not a code failure\n(1-255). 127, 137 and 255 always do."
+        },
+        "slot_dir": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9_./{}-]+$",
+          "description": "SlotDir is the absolute path of the directory of the queue's slot lock\nfiles (*.lock) on a machine; \"{machine}\" stands for the machine name. A\nheld lock is a busy slot. Empty: the queue's slots are not shown."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "history"
+      ],
+      "description": "Another queue that runs work on the same machines. `heavyq fleet` reads its history, live tickets and slot locks and never writes to them."
+    },
     "HookConfig": {
       "properties": {
         "enabled": {
@@ -167,6 +244,10 @@
         "env_path": {
           "type": "string",
           "description": "directories put first on the remote command's PATH (\"~/\" = remote home)"
+        },
+        "observe_only": {
+          "type": "boolean",
+          "description": "ObserveOnly: heavyq never runs anything on this remote and gives it no slots; `heavyq fleet` still\nprobes it (load, RAM, top processes). Needs only ssh or transport."
         }
       },
       "additionalProperties": false,
@@ -388,6 +469,13 @@
       },
       "type": "array",
       "description": "PoolSpecs are the [[pool]] tables as written; normalize validates them\ninto Pools. A pool of the same name in heavyq.toml replaces the user's."
+    },
+    "foreign": {
+      "items": {
+        "$ref": "#/definitions/ForeignConfig"
+      },
+      "type": "array",
+      "description": "Foreign are the [[foreign]] tables: other queues `heavyq fleet` reads."
     }
   },
   "additionalProperties": false,
