@@ -123,5 +123,6 @@ Fields may be added within schema 1; renaming or removing one bumps `schema`.
 
 Requests are files in `<queue dir>/ctl/`: `<ticket>.cancel`, `<ticket>.prio`, `pause-<machine>`. They are
 what `heavyq cancel|reprio|pause|resume` and the dashboard write, and what each job's heavyq process reads
-about once per poll interval. Scripts may write them directly. Ticket names are the `id` fields of the
-snapshot.
+about once per poll interval. Scripts may write them directly; write a uniquely named temporary file in the same
+directory and rename it into place, so two writers never share a half-written file. Ticket names are the `id`
+fields of the snapshot.
