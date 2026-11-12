@@ -9,8 +9,6 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
-	"github.com/LysCongThanh/heavyq/internal/procinfo"
 )
 
 // A local command does not run as heavyq's direct child but under a lifeline:
@@ -79,13 +77,25 @@ func RunLifeline(argv []string) int {
 			}
 		}
 	}()
+	broke, stopped := make(chan struct{}), make(chan struct{})
 	if line != nil {
 		go func() {
 			_, _ = io.Copy(io.Discard, line) // returns once heavyq, the only writer, is gone
+			close(broke)
 			stopOwnTree()
+			close(stopped)
 		}()
 	}
-	return reapUntil(cmd.Process.Pid)
+	code := reapUntil(cmd.Process.Pid)
+	select {
+	case <-broke:
+		// heavyq is gone and the command ended (most likely of our SIGTERM):
+		// what it started must still get its SIGKILL pass, which only runs
+		// while this process lives.
+		<-stopped
+	default:
+	}
+	return code
 }
 
 // reapUntil waits for every child of this process (the command and, on Linux,
@@ -107,33 +117,5 @@ func reapUntil(child int) int {
 		default:
 			return ws.ExitStatus()
 		}
-	}
-}
-
-// stopOwnTree ends everything below this process: SIGTERM, then SIGKILL after
-// lifelineGrace, again until nothing is left (a process can fork between a scan
-// and its own signal).
-func stopOwnTree() {
-	self := os.Getpid()
-	signalAll := func(sig syscall.Signal) {
-		for _, pid := range procinfo.Default.Descendants(self) {
-			_ = syscall.Kill(pid, sig)
-		}
-	}
-	alive := func() bool {
-		for _, pid := range procinfo.Default.Descendants(self) {
-			if procinfo.Default.Running(pid) {
-				return true
-			}
-		}
-		return false
-	}
-	signalAll(syscall.SIGTERM)
-	for deadline := time.Now().Add(lifelineGrace); alive() && time.Now().Before(deadline); {
-		time.Sleep(50 * time.Millisecond)
-	}
-	for alive() {
-		signalAll(syscall.SIGKILL)
-		time.Sleep(50 * time.Millisecond)
 	}
 }

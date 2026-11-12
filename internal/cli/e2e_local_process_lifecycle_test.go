@@ -74,6 +74,23 @@ func TestE2EKilledHeavyqTakesItsCommandAlong(t *testing.T) {
 	h.gone("the grandchild", pid)
 }
 
+// The SIGKILL pass must happen too: a grandchild that ignores SIGTERM, below a
+// shell that does not, outlives the SIGTERM pass and the end of the command
+// (on macOS re-parented to launchd), and must still be stopped.
+func TestE2EKilledHeavyqStopsAGrandchildThatIgnoresSigterm(t *testing.T) {
+	h := newRig(t, baseConfig)
+	inner := filepath.Join(h.root, "inner.sh")
+	script := "trap '' TERM\necho $$ > " + filepath.Join(h.root, "inner.pid") + "\nsleep 40\n"
+	if err := os.WriteFile(inner, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := h.start("5", "--", "sh", "-c", "sh "+inner+" & wait")
+	pid := h.pidFrom("inner.pid")
+	_ = p.cmd.Process.Signal(syscall.SIGKILL)
+	p.wait(t, 10*time.Second)
+	h.gone("the grandchild that ignores SIGTERM", pid)
+}
+
 // `heavyq ... -- cmd | head -1`: once head has what it wants, heavyq's stdout
 // is a broken pipe. heavyq must not die of SIGPIPE (which frees the slot while
 // the command runs on, and writes no ledger line): it keeps supervising the

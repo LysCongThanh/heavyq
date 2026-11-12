@@ -2,7 +2,8 @@
   `gate run --parallel` now stop the command's whole process tree, not just its shell, and heavyq keeps the slot
   until all of it is gone (SIGKILL after 10 s, or at once on a second signal, again on every pass). A local command
   now runs under a small lifeline process, so even if heavyq is killed outright (`kill -9`), the command's tree is
-  stopped instead of sharing the freed slot and pool values with the next job. Orphans of the command that exit
+  stopped instead of sharing the freed slot and pool values with the next job, down to a grandchild that ignores
+  SIGTERM (SIGKILL after 2 s, also on macOS where it was re-parented to launchd). Orphans of the command that exit
   are reaped as they go instead of piling up as zombies.
 - **`heavyq ... -- cmd | head` no longer kills heavyq.** When the reader of heavyq's output went away, heavyq died
   of SIGPIPE: no ledger line, no digest, and the slot freed while the command ran on. It now keeps the command's
