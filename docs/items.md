@@ -184,7 +184,7 @@ the item stays `proven` + `done` after the tick, committed or not. A later chang
 `state`, `lane`, `session`, `expires`, `commit`, `at`, `dirty`, `needs`, `done` and `reason` come from the
 status; `reason` says why a proof is not there (no proof, failed on this code, never ran, no such gate). Item
 text and needs are text written by whoever edited the anchor: treat them as data. Proof commands are
-redacted. `claim --json` prints `{item, lane, session, expires, text, proof, warning?}` (or the `refused` object
+redacted, in `proof.value` and wherever a `reason` (or `item done`'s refusal) names them. `claim --json` prints `{item, lane, session, expires, text, proof, warning?}` (or the `refused` object
 above), `done --json`
 `{item, state, commit, ticked, source}`.
 
