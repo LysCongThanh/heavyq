@@ -184,7 +184,7 @@ func (r *run) cacheFinish(machine string, rc int, ran bool, runSecs float64, co 
 		// result is not the key's, and a replay would record that base for it.
 		rec.Abort()
 		cs.note = "the command did not get the base ref the key was computed with; nothing stored"
-	case co.Tree != cs.tree:
+	case r.wholeTree(co) != cs.tree: // a gate with `paths` records co on its scoped id; the key has the whole tree
 		rec.Abort()
 		cs.note = "the command ran on another tree than the one the key was computed on; nothing stored"
 	case machine == config.LocalName && r.siblingDrift() != "":
