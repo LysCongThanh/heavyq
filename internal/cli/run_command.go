@@ -33,6 +33,9 @@ type run struct {
 	interrupted bool
 	// cancelled: an operator stopped the ticket (heavyq cancel / dashboard).
 	cancelled bool
+	// remoteSetupFailed: heavyq itself returned ExitRemoteSetup (the command
+	// did not run). A command's own exit 77 leaves it false.
+	remoteSetupFailed bool
 	// tree is the local command's process tree (nil for remote runs); an
 	// operator cancel signals all of it, not just the direct child.
 	tree *processTree
