@@ -75,6 +75,15 @@ kill_group() { # TERM the command's process group, then KILL after 2 s
   for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$g" 2> /dev/null || return 0; sleep 0.2; done
   kill -KILL -- "-$g" 2> /dev/null || true
 }
+other_job_running() { # another job of this repo, alive (its job dir ends in -<pid of its script>.d)
+  local d p
+  for d in "$W"/wt/"$REPO"-*.d; do
+    [[ "$d" != "$JOB" && -d "$d" ]] || continue
+    p="${d%.d}"; p="${p##*-}"
+    [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2> /dev/null && return 0
+  done
+  return 1
+}
 CHILD=""; WATCH=""
 cleanup() {
   trap '' TERM HUP INT
@@ -109,7 +118,14 @@ git -C "$BARE" cat-file -e "$SHA^{commit}" 2> /dev/null || fail "commit $SHA not
 mkdir -p "$JOB" || fail "cannot create $JOB"
 git -C "$BARE" worktree add --detach -q "$WT" "$SHA" 9>&- || fail "cannot create worktree"
 if [[ -n "$BASE_REF" ]]; then
-  git -C "$BARE" update-ref "refs/remotes/$BASE_REF" "$BASE_SHA" || fail "cannot create base ref $BASE_REF"
+  # The ref lives in the bare repository every job of this repo shares: never move it under a running job.
+  if ! git -C "$BARE" update-ref "refs/remotes/$BASE_REF" "$BASE_SHA" "" 2> /dev/null; then
+    _cur="$(git -C "$BARE" rev-parse -q --verify "refs/remotes/$BASE_REF" 2> /dev/null)"
+    if [[ "$_cur" != "$BASE_SHA" ]]; then
+      other_job_running && fail "base ref $BASE_REF is at ${_cur:0:12} for another job of $REPO still running; retry when it ends"
+      git -C "$BARE" update-ref "refs/remotes/$BASE_REF" "$BASE_SHA" "$_cur" || fail "cannot create base ref $BASE_REF"
+    fi
+  fi
 fi
 for i in "${!SIB_NAMES[@]}"; do
   SB="$W/git/${SIB_NAMES[$i]}.git"
@@ -129,9 +145,12 @@ if [[ -n "${HEAVYQ_HOOK_B64:-}" ]]; then
 fi
 CMD="$(printf '%s' "${HEAVYQ_CMD_B64:-}" | base64 "$B64D")" || fail "cannot decode command"
 [[ -n "$CMD" ]] || fail "empty command"
+# The variables of the run's identity (cache.env): set or unset for the command only, as heavyq recorded them.
+CMDENV="$(printf '%s' "${HEAVYQ_CMD_ENV_B64:-}" | base64 "$B64D")" || fail "cannot decode the command's environment"
+[[ -z "$CMDENV" ]] || CMD="$CMDENV"$'\n'"$CMD"
 # The job's own inputs are not the command's: a heavyq (or a test of heavyq's job script) run by the
 # command would otherwise read this job's base ref, siblings or command as its own.
-unset HEAVYQ_CMD_B64 HEAVYQ_SUBDIR HEAVYQ_WITH HEAVYQ_BASE_REF HEAVYQ_BASE_SHA HEAVYQ_HOOK_B64 HEAVYQ_WATCH_STDIN HEAVYQ_ENV_PATH
+unset HEAVYQ_CMD_B64 HEAVYQ_CMD_ENV_B64 HEAVYQ_SUBDIR HEAVYQ_WITH HEAVYQ_BASE_REF HEAVYQ_BASE_SHA HEAVYQ_HOOK_B64 HEAVYQ_WATCH_STDIN HEAVYQ_ENV_PATH
 # 9>&-: the command never inherits the slot lock, so daemons it leaves behind cannot pin the slot.
 # Own session and process group: setsid(1) on Linux; macOS has none, so Perl calls setsid(2) and execs bash
 # (same pid, so $! is still the group id that kill_group signals).

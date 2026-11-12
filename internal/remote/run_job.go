@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 
 	"github.com/LysCongThanh/heavyq/internal/config"
@@ -39,8 +40,38 @@ type JobSpec struct {
 	Siblings []string // "name@sha"
 	BaseRef  string
 	BaseSHA  string
-	Stdout   io.Writer
-	Stderr   io.Writer
+	// Env (NAME=value) is set and Unset is removed in the command's
+	// environment, whatever the remote's own environment holds: the variables
+	// that are part of the run's identity (cache.env). The job's own steps do
+	// not see them.
+	Env    []string
+	Unset  []string
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// commandEnv is the shell code that gives the command Env and Unset ("" for
+// none). Names are checked (and the job's own HEAVYQ_ names refused), values
+// quoted.
+func commandEnv(set, unset []string) (string, error) {
+	var b strings.Builder
+	ok := func(n string) bool { return envName.MatchString(n) && !strings.HasPrefix(n, "HEAVYQ_") }
+	for _, kv := range set {
+		n, v, _ := strings.Cut(kv, "=")
+		if !ok(n) {
+			return "", fmt.Errorf("cannot pass the variable %q to a remote job", n)
+		}
+		b.WriteString("export " + n + "=" + ShellQuote(v) + "\n")
+	}
+	for _, n := range unset {
+		if !ok(n) {
+			return "", fmt.Errorf("cannot pass the variable %q to a remote job", n)
+		}
+		b.WriteString("unset " + n + "\n")
+	}
+	return b.String(), nil
 }
 
 // Started is a running remote job.
@@ -57,8 +88,13 @@ func StartJob(s JobSpec) (*Started, error) {
 		!config.SafeName.MatchString(s.Lane) || !config.SafeName.MatchString(s.Slot) {
 		return nil, errors.New("unsafe remote job parameters")
 	}
+	cmdEnv, err := commandEnv(s.Env, s.Unset)
+	if err != nil {
+		return nil, err
+	}
 	env := []string{
 		"HEAVYQ_CMD_B64=" + b64(ShellJoin(s.Argv)),
+		"HEAVYQ_CMD_ENV_B64=" + b64(cmdEnv),
 		"HEAVYQ_SUBDIR=" + s.Subdir,
 		"HEAVYQ_WITH=" + strings.Join(s.Siblings, ","),
 		"HEAVYQ_WATCH_STDIN=1",

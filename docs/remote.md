@@ -35,10 +35,17 @@ What a remote run sees, and what it doesn't:
 
 - **Only committed code.** The exact SHA of `--ref` is pushed with `git push` (it doesn't need to be on
   GitHub). Uncommitted edits and ignored files (`.env.test`, `dist/`) stay behind.
-- **Environment variables don't travel.** `FOO=1 heavyq ... -- npm test` sets `FOO` only locally. Put them
-  inside the command: `heavyq 3 -- env FOO=1 npm test`.
-- **The same subdirectory.** If you run from `repo/packages/web`, the command runs in `packages/web` of the
-  remote worktree.
+- **Environment variables don't travel,** except the `cache.env` allowlist. `FOO=1 heavyq ... -- npm test` sets
+  `FOO` only locally. Put them inside the command: `heavyq 3 -- env FOO=1 npm test`. The `cache.env` variables
+  are part of the run's identity (its run id and cache key), so the remote command gets exactly the values they
+  have here, and loses those that are unset here, whatever the remote's own environment says.
+- **The same subdirectory.** If you run from `repo/packages/web` (or pass `--repo repo/packages/web`), the command
+  runs in `packages/web` of the remote worktree. A directory that is not in the commit (an ignored `build/`)
+  cannot be used remotely: a named remote refuses with exit 2, and default placement keeps the run here.
+- **The base it got.** With `--base-ref`, the ledger records the base commit the job was given (none when it
+  could not be pushed), not the local ref as it is when the run ends. Jobs of one repository share their bare
+  repository on a remote: a job whose base differs from the one a running job of the same repository uses does
+  not start (exit 77, "retry when it ends"), so no job ever sees its base move.
 - **Clean teardown.** The remote side holds a lifeline on stdin. If heavyq dies, even by SIGKILL, or the
   connection drops, the remote stops the command's process group and removes the worktree. Exit 255 means
   the connection was lost: the run proves nothing either way (its ledger line is `interrupted`). A remote
@@ -93,7 +100,9 @@ repository, or two `--with` land on the same name.
   that is off; `--remote auto` and default placement use the remotes only (one stderr line says why).
 - **Identity:** each sibling's name and full commit are part of the run id, so the cache and `gate status` never
   take a result for one sibling commit as a result for another. `--cache` works with `--with`. A local result is
-  not stored (and records no tree) if a sibling changed while the command ran.
+  not stored (and records no tree) if a sibling changed while the command ran. A gate's `with` sibling pinned to
+  its `HEAD` proves nothing while it has uncommitted edits next to the repository: the proof names its commit, and
+  a local run would read the edits instead, so `gate status`, `why` and item proofs say to commit them first.
 - **Placement:** with `--with`, `../<name>` in the command does not by itself keep default placement local; any other
   path outside the repository still does.
 - `heavyq status` shows `with: name@sha12` under the ticket, `heavyq history -v` under the run, and the ledger

@@ -47,6 +47,15 @@ type run struct {
 	// that line when the command nevertheless exited 0 (see run_suspect_judge.go).
 	scan    *suspectScan
 	suspect string
+	// candidatesMoved: the machines the ticket may use changed while it waited
+	// and the ticket file does not say so yet (round rewrites it).
+	candidatesMoved bool
+	// base is the --base-ref commit the command ran against, fixed when it
+	// started (remote: the one its job was given, "" when it got none), so a
+	// fetch during the run does not change what the ledger says. baseFixed
+	// tells it apart from "not started": then the ref is resolved when recorded.
+	base      string
+	baseFixed bool
 }
 
 func runCommand(cfg *config.Config, args []string, stderr io.Writer) int {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +35,10 @@ func (r *run) waitForTurn() (*claim, int) {
 				r.giveUp("code changed while waiting (%s); giving up", r.pl.localWhy)
 				return nil, ExitUsage
 			}
-			r.me.Candidates = r.pl.machines(r.cfg)
+			if ms := r.pl.machines(r.cfg); !slices.Equal(ms, r.me.Candidates) {
+				// Other waiters schedule against the ticket file: round publishes it.
+				r.me.Candidates, r.candidatesMoved = ms, true
+			}
 		}
 		c, pos, total, ahead, err := r.round(&headSince)
 		if err != nil {
@@ -42,6 +46,10 @@ func (r *run) waitForTurn() (*claim, int) {
 			return nil, ExitUsage
 		}
 		if c != nil {
+			if rc, stop := r.stoppedDuringRound(); stop {
+				c.releaseAll()
+				return nil, rc
+			}
 			return c, 0
 		}
 		now := time.Now()
@@ -95,9 +103,11 @@ func (r *run) round(headSince *time.Time) (*claim, int, int, []*queue.Ticket, er
 	} else if headSince.IsZero() {
 		*headSince = time.Now()
 	}
-	if !was.Equal(*headSince) { // publish the anti-starvation clock for status / dash
+	if !was.Equal(*headSince) || r.candidatesMoved { // publish the anti-starvation clock and the machines for status / dash / other waiters
 		r.me.HeadSince = *headSince
-		_ = r.q.Rewrite(r.me)
+		if r.q.Rewrite(r.me) == nil {
+			r.candidatesMoved = false
+		}
 	}
 	var waited time.Duration
 	if head {
@@ -118,6 +128,24 @@ func (r *run) round(headSince *time.Time) (*claim, int, int, []*queue.Ticket, er
 		return nil, 0, 0, nil, err
 	}
 	return c, pos, len(snap.Waiting), ahead, nil
+}
+
+// stoppedDuringRound reports a cancel request or a signal that arrived during
+// the round that just claimed a slot (the probes alone can take seconds): the
+// ticket then leaves the queue with rc instead of starting its command.
+func (r *run) stoppedDuringRound() (rc int, stop bool) {
+	if controlBox().CancelRequested(r.me.Name) {
+		r.giveUp("cancelled by an operator while waiting")
+		r.cancelled = true
+		return ExitCancelled, true
+	}
+	select {
+	case s := <-r.sigs:
+		r.interrupted = true
+		return signalExit(s), true
+	default:
+		return 0, false
+	}
 }
 
 // stillSafeRemotely re-verifies an implicit auto ticket right before it goes

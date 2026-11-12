@@ -3,13 +3,13 @@ package cli
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/LysCongThanh/heavyq/internal/config"
 	"github.com/LysCongThanh/heavyq/internal/history"
 	"github.com/LysCongThanh/heavyq/internal/ledgerindex"
 	"github.com/LysCongThanh/heavyq/internal/remote"
+	"github.com/LysCongThanh/heavyq/internal/runident"
 )
 
 // execute runs the command on the claimed machine and records history.
@@ -21,6 +21,7 @@ func (r *run) execute(c *claim) int {
 	runStart := time.Now()
 	var rc int
 	if c.machine == config.LocalName {
+		r.base, r.baseFixed = runident.BaseSHA(r.localDir(), r.opts.BaseRef), true // what the command sees now
 		rc = r.runLocal(c)
 		co = r.settled(co)
 	} else {
@@ -62,20 +63,8 @@ func (r *run) execute(c *claim) int {
 }
 
 // localDir is where a local command runs: the caller's cwd, unless --repo
-// points elsewhere and the cwd is outside it.
-func (r *run) localDir() string {
-	if r.opts.Repo == "" {
-		return r.pl.wd
-	}
-	repo, err := filepath.Abs(r.opts.Repo)
-	if err != nil {
-		return r.pl.wd
-	}
-	if rel, err := filepath.Rel(repo, r.pl.wd); err == nil && !strings.HasPrefix(rel, "..") {
-		return r.pl.wd
-	}
-	return repo
-}
+// points elsewhere and the cwd is outside it (see runDir).
+func (r *run) localDir() string { return runDir(r.pl.wd, r.opts.Repo) }
 
 func (r *run) runRemote(c *claim) int {
 	m, _ := r.cfg.Machine(c.machine)
@@ -86,11 +75,12 @@ func (r *run) runRemote(c *claim) int {
 		return ExitRemoteSetup
 	}
 	baseRef := ""
+	r.base, r.baseFixed = "", true // the job gets no base unless it is pushed: then the run has none
 	if r.opts.BaseRef != "" && r.pl.baseSHA != "" {
 		if err := remote.Push(m, r.pl.repo, name, r.pl.baseSHA, "base-"+r.pl.baseSHA[:12], timeout); err != nil {
 			fmt.Fprintln(r.stderr, "heavyq: warning: base ref not pushed:", err)
 		} else {
-			baseRef = r.opts.BaseRef
+			baseRef, r.base = r.opts.BaseRef, r.pl.baseSHA
 		}
 	}
 	for _, s := range r.pl.siblings {
@@ -106,10 +96,16 @@ func (r *run) runRemote(c *claim) int {
 		return signalExit(s)
 	default:
 	}
+	if controlBox().CancelRequested(r.me.Name) { // the pushes take time: a cancel may have come meanwhile
+		r.note("cancelled by an operator before the job started")
+		r.cancelled = true
+		return ExitCancelled
+	}
 	jobOut, jobErr := r.cmdStreams()
+	set, unset := identityEnv(r.cfg.Cache.Env)
 	job, err := remote.StartJob(remote.JobSpec{Machine: m, Repo: name, SHA: r.pl.sha, Lane: r.me.Lane, Slot: c.slot,
 		Argv: r.opts.Argv, Subdir: r.pl.subdir, Siblings: sibs, BaseRef: baseRef, BaseSHA: r.pl.baseSHA,
-		Stdout: jobOut, Stderr: jobErr})
+		Env: set, Unset: unset, Stdout: jobOut, Stderr: jobErr})
 	if err != nil {
 		fmt.Fprintln(r.stderr, "heavyq:", err)
 		return ExitRemoteSetup
